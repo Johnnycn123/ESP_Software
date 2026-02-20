@@ -14,13 +14,14 @@ static_assert((TICKER_PERIOD_US != 0),
               "Ticker period must be non 0 COMPILATION ERROR");
 
 class Motor {
-protected:
+  public:
   float duty_cycle; // percentage
   int pulse_count;
   int period; // in microseconds
   float current_speed;
   DigitalOut dirOut; // GPIO pin for setting direction
   DigitalOut bipolar; 
+
   PwmOut pwm;        // speed control of motor
   QEI quad;          // reading the quad enc
   Ticker pulse_sampler;
@@ -43,6 +44,8 @@ public:
 
   void set_dir(int newD) noexcept;
   int get_dir(void) const noexcept;
+
+  float read_pwm() noexcept;
 
   float get_speed(void) const noexcept;
   void set_speed(float speed) noexcept; // input speed as percentage but might

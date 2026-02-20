@@ -10,6 +10,8 @@ Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int period_us, PinName
   pwm.period_us(period_us);
   pulse_sampler.attach(callback(this, &Motor::calc_speed),
                        std::chrono::microseconds(TICKER_PERIOD_US));
+  bipolar = 0;
+  dirOut = 0;
 }
 
 void Motor::calc_speed(void) noexcept {
@@ -37,9 +39,14 @@ void Motor::resume() noexcept {
 }
 
 void Motor::set_dir(int newD) noexcept {
-  dirOut = static_cast<int>((newD != 0));
+  dirOut = newD;
   return;
 }
+
+float Motor::read_pwm() noexcept {
+  return pwm.read();
+}
+
 
 int Motor::get_dir(void) const noexcept {
   return const_cast<DigitalOut &>(dirOut).read();
