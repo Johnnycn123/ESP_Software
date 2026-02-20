@@ -20,6 +20,7 @@ protected:
   int period; // in microseconds
   float current_speed;
   DigitalOut dirOut; // GPIO pin for setting direction
+  DigitalOut bipolar; 
   PwmOut pwm;        // speed control of motor
   QEI quad;          // reading the quad enc
   Ticker pulse_sampler;
@@ -27,7 +28,7 @@ protected:
   void calc_speed(void) noexcept;
 
 public:
-  Motor(PinName dirPin, PinName pwmPin, int period_us, PinName chA,
+  Motor(PinName dirPin, PinName bip, PinName pwmPin, int period_us, PinName chA,
         PinName chB) noexcept;
   // delete misc constructors, OBJECT SHOULD NOT BE COPIED
   Motor(const Motor &) = delete;

@@ -7,8 +7,8 @@
 Printy printy;
 
 int main() {
-    Motor motor1(M1_DIROUT, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
-    Motor motor2(M2_DIROUT, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
+    Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
+    Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
 
     while(1) {
         // PWM speed test

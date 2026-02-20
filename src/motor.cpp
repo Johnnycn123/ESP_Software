@@ -3,9 +3,9 @@
 #include "mbed.h"
 #include <chrono>
 
-Motor::Motor(PinName dirPin, PinName pwmPin, int period_us, PinName chA,
+Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int period_us, PinName chA,
              PinName chB) noexcept
-    : duty_cycle(0), pulse_count(0), period(period_us), dirOut(dirPin),
+    : duty_cycle(0), pulse_count(0), period(period_us), dirOut(dirPin), bipolar(bip),
       pwm(pwmPin), quad(chA, chB, NC, 256) {
   pwm.period_us(period_us);
   pulse_sampler.attach(callback(this, &Motor::calc_speed),
