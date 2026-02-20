@@ -18,18 +18,16 @@ int main() {
           motor1.set_speed(1.0f / i);
       
           if (0 == motor1.get_speed()) {
-             printy << "\r" << i << "\% Motor 1: Duty Cycle Insufficient\n";
-          } //else
-            ThisThread::sleep_for(1s);
+             printy << "\r" << Printy::setprecision(3) << i << "\% Motor 1: Duty Cycle Insufficient\n";
+          } else ThisThread::sleep_for(1s);
         }
         motor1.stop();
       
         for (float i = 1; i <= 100.0f; i += 1.0f) {
           motor2.set_speed(1.0f / i);
           if (0 == motor2.get_speed()) {
-             printy << "\r" << i << "\% Motor 2: Duty Cycle Insufficient\n";
-          } //else
-            ThisThread::sleep_for(1s);
+             printy << "\r" << Printy::setprecision(3) << i << "\% Motor 2: Duty Cycle Insufficient\n";
+          } else ThisThread::sleep_for(1s); 
         }
         motor2.stop();
 
