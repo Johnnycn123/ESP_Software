@@ -52,8 +52,11 @@ eval "$(pyenv virtualenv-init - bash)"
 
 - Remove the main file in the library directory (as we're using this as just a library)
 
+- Import LCD Library (http://os.mbed.com/users/askksa12543/code/C12832/)
+
 - You're now ready to start programming!
 
 ## References: 
 - [Official MBed CLI1 Set Up Guide](https://os.mbed.com/docs/mbed-os/v6.16/build-tools/install-and-set-up.html)
 - Arduous trial and error mostly
+

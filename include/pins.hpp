@@ -12,12 +12,14 @@
  */
 
 static constexpr PinName MDB_ENABLE = PA_12;
+static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
+
 
 static constexpr PinName M1_CHA = PA_13;
 static constexpr PinName M1_CHB = PA_14;
 static constexpr PinName BIPOLAR1 = PC_12; 
 static constexpr PinName M1_DIROUT = PC_2;
-static constexpr PinName M1_PWMOUT = PA_0;
+static constexpr PinName M1_PWMOUT = PA_15;
 
 static constexpr PinName M2_CHA = PB_2;
 static constexpr PinName M2_CHB = PB_12;
