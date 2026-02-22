@@ -14,14 +14,14 @@ int main() {
     Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
     Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
     
-    motor2.set_speed(0.7f);
-    motor1.set_speed(0.3f);
+    motor2.set_speed(1.0f);
+    motor1.set_speed(0.1f);
 
     int dir = 0;
     while(1) {
-        motor1.set_dir(dir);
-        dir ^= 0x1;
-        motor2.set_dir(dir);
-        ThisThread::sleep_for(500ms);
+//        motor1.set_dir(dir);
+//        dir ^= 0x1;
+//        motor2.set_dir(dir);
+//        ThisThread::sleep_for(500ms);
     }
 }
