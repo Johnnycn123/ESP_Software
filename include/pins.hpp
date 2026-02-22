@@ -23,6 +23,6 @@ static constexpr PinName M2_CHA = PB_2;
 static constexpr PinName M2_CHB = PB_12;
 static constexpr PinName BIPOLAR2 = PC_10; 
 static constexpr PinName M2_DIROUT = PH_1;
-static constexpr PinName M2_PWMOUT = PA_1;
+static constexpr PinName M2_PWMOUT = PB_7;
 
 #endif

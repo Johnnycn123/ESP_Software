@@ -8,11 +8,11 @@ Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName ch
       period(prd_us), dirOut(dirPin), bipolar(bip),
       pwm(pwmPin), quad(chA, chB, NC, 256) {
         pwm.period_us(prd_us);
-        pwm.write(1.0f); // the motor drive board speed is controlled by 100% - dutyCycle
+        //pwm.write(1.0f); // the motor drive board speed is controlled by 100% - dutyCycle
                          // higher the PWM, lower the speed
         pulse_sampler.attach(callback(this, &Motor::calc_speed),
         std::chrono::microseconds(TICKER_PERIOD_US));
-        bipolar = 1;
+        bipolar = 0;
         dirOut = 0;
 }
 
