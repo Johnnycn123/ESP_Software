@@ -6,7 +6,7 @@
 #include <cstdint>
 
 // might be too fast to read
-static constexpr int TICKER_PERIOD_US = 100;
+static constexpr int TICKER_PERIOD_US = 5000;
 
 static constexpr int MTR_PRD_US = 10;
 
