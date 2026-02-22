@@ -16,32 +16,5 @@ int main() {
     motor1.pwm.write(0.1f);
     motor2.pwm.write(0.7f);
     while(1) {
-      printy << "\rRunning...\n";
-        // PWM speed test
-        // MAKE SURE THE BUGGY IS UPSIDE DOWN OR OTHERWISE SAFE TO MOVE ABOUT
-        // ELSE IT MIGHT RUN OFF AND GET DAMAGED
-      /* 
-
-      for (float i = 1; i <= 100.0f; i += 1.0f) {
-          motor1.set_speed(1.0f / i);
-           
-          ThisThread::sleep_for(100ms);
-          if (0 == motor1.get_speed()) {
-             printy << "\r" << Printy::setprecision(3) << i << "\% Motor 1: Duty Cycle Insufficient\n";
-          } else ThisThread::sleep_for(1s);
-        }
-        motor1.stop();
-      
-        for (float i = 1; i <= 100.0f; i += 1.0f) {
-          motor2.set_speed(1.0f / i);
-          if (0 == motor2.get_speed()) {
-             printy << "\r" << Printy::setprecision(3) << i << "\% Motor 2: Duty Cycle Insufficient\n";
-          } else ThisThread::sleep_for(1s); 
-        }
-        motor2.stop();
-
-        fflush(NULL);
-        */
-      ThisThread::sleep_for(1s);
     }
 }
