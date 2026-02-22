@@ -44,6 +44,7 @@ public:
 
   void set_dir(int newD) noexcept;
   int get_dir(void) const noexcept;
+    void toggle_dir(void) noexcept;
 
   float read_pwm() noexcept;
 
