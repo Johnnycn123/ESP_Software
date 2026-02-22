@@ -3,15 +3,17 @@
 #include "mbed.h"
 #include <chrono>
 
-Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int period_us, PinName chA,
-             PinName chB) noexcept
-    : duty_cycle(0), pulse_count(0), period(period_us), dirOut(dirPin), bipolar(bip),
+Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName chA, PinName chB) noexcept
+    : duty_cycle(0), pulse_count(0), 
+      period(prd_us), dirOut(dirPin), bipolar(bip),
       pwm(pwmPin), quad(chA, chB, NC, 256) {
-  pwm.period_us(period_us);
-  pulse_sampler.attach(callback(this, &Motor::calc_speed),
-                       std::chrono::microseconds(TICKER_PERIOD_US));
-  bipolar = 0;
-  dirOut = 0;
+        pwm.period_us(prd_us);
+        pwm.write(1.0f); // the motor drive board speed is controlled by 100% - dutyCycle
+                         // higher the PWM, lower the speed
+        pulse_sampler.attach(callback(this, &Motor::calc_speed),
+        std::chrono::microseconds(TICKER_PERIOD_US));
+        bipolar = 1;
+        dirOut = 0;
 }
 
 void Motor::calc_speed(void) noexcept {
@@ -39,14 +41,13 @@ void Motor::resume() noexcept {
 }
 
 void Motor::set_dir(int newD) noexcept {
-  dirOut = newD;
+  dirOut = newD&0x01;
   return;
 }
 
 float Motor::read_pwm() noexcept {
   return pwm.read();
 }
-
 
 int Motor::get_dir(void) const noexcept {
   return const_cast<DigitalOut &>(dirOut).read();
@@ -58,3 +59,10 @@ void Motor::set_speed(float speed) noexcept {
 }
 
 float Motor::get_speed(void) const noexcept { return current_speed; }
+
+void Motor::toggle_dir(void) {
+    int dir = (int)dirOut.read();
+    dir ^= 1U;
+    dirOut.write(dir);
+    return;
+}
