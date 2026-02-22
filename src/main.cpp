@@ -3,6 +3,7 @@
 #include "pins.hpp"
 #include "rgb_led.hpp"
 #include "printy.hpp"
+#include "potentimeter.hpp"
 
 Printy printy;
 DigitalOut mdb_enable(MDB_ENABLE);
@@ -18,6 +19,9 @@ int main() {
     motor1.set_speed(0.1f);
 
     int dir = 0;
+
+    SamplingPotentiometer p_left(A0, 3.3f, 100.0f), p_right(A1, 3.3f, 100.0f);
+
     while(1) {
 //        motor1.set_dir(dir);
 //        dir ^= 0x1;
