@@ -11,8 +11,10 @@ tags
 .hg/
 /Nucleo_F401RE_DS271_Battery_Monitor
 Nucleo_F401RE_DS271_Battery_Monitor.lib
+C12832.lib
+/C12832
+
 22space.sh
 .clang-format
-
 22space.py
 DONTFORGETTOPULL
