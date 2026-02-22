@@ -8,7 +8,7 @@ Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName ch
       period(prd_us), dirOut(dirPin), bipolar(bip),
       pwm(pwmPin), quad(chA, chB, NC, 256) {
         pwm.period_us(prd_us);
-        //pwm.write(1.0f); // the motor drive board speed is controlled by 100% - dutyCycle
+        pwm.write(1.0f); // the motor drive board speed is controlled by 100% - dutyCycle
                          // higher the PWM, lower the speed
         pulse_sampler.attach(callback(this, &Motor::calc_speed),
         std::chrono::microseconds(TICKER_PERIOD_US));
@@ -21,7 +21,7 @@ void Motor::calc_speed(void) noexcept {
   int dPulses = current_pulses - pulse_count;
   const float pulses_per_second = static_cast<float>(dPulses) /
                                   (static_cast<float>(TICKER_PERIOD_US) * 1e-6);
-  current_speed = pulses_per_second / 256.0f;
+  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f;
   pulse_count = current_pulses;
 }
 
@@ -54,8 +54,8 @@ int Motor::get_dir(void) const noexcept {
 }
 
 void Motor::set_speed(float speed) noexcept {
-  pwm.write(speed);
-  return;
+    pwm.write(1.0f - speed); // active low
+    return;
 }
 
 float Motor::get_speed(void) const noexcept { return current_speed; }
