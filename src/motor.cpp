@@ -41,7 +41,7 @@ void Motor::resume() noexcept {
 }
 
 void Motor::set_dir(int newD) noexcept {
-  dirOut = newD&0x01;
+  dirOut = newD & 0x01;
   return;
 }
 
