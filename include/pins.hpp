@@ -1,6 +1,63 @@
 #ifndef PINS_HPP
 #define PINS_HPP
 
+// old test code for TD1
+// to do: remove if unnecessary
+#define motors_low \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.0f);\
+  SLEEP(500ms);\
+
+#define turn_aclkw(span) \
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.0f);\
+  SLEEP((span));\
+
+#define turn_clkw(span) \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define gohalfm(span)\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define turn_180(span)\
+  motor1.set_dir(1);\
+  SLEEP(100ms);\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+  motor1.set_dir(0);\
+#define motors_low \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.0f);\
+  SLEEP(500ms);\
+
+#define turn_aclkw(span) \
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.0f);\
+  SLEEP((span));\
+
+#define turn_clkw(span) \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define gohalfm(span)\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define turn_180(span)\
+  motor1.set_dir(1);\
+  SLEEP(100ms);\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+  motor1.set_dir(0);\
+
 /* Colouring Guide
  * Red: Vdd or otherwise power high
  * Black: GND or otherwise power low
@@ -24,7 +81,7 @@ static constexpr PinName M1_PWMOUT = PA_15;
 static constexpr PinName M2_CHA = PB_2;
 static constexpr PinName M2_CHB = PB_12;
 static constexpr PinName BIPOLAR2 = PC_10; 
-static constexpr PinName M2_DIROUT = PH_1;
+static constexpr PinName M2_DIROUT = PC_4;
 static constexpr PinName M2_PWMOUT = PB_7;
 
 #endif

@@ -3,6 +3,13 @@
 #include "mbed.h"
 #include <chrono>
 
+
+#define M1_BACK 1
+#define M1_FWD 0
+#define M2_BACK 0
+#define M2_FWD 1
+
+
 Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName chA, PinName chB) noexcept
     : duty_cycle(0), pulse_count(0), 
       period(prd_us), dirOut(dirPin), bipolar(bip),
@@ -21,12 +28,12 @@ void Motor::calc_speed(void) noexcept {
   int dPulses = current_pulses - pulse_count;
   const float pulses_per_second = static_cast<float>(dPulses) /
                                   (static_cast<float>(TICKER_PERIOD_US) * 1e-6);
-  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f;
+  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f * 0.036;
   pulse_count = current_pulses;
 }
 
 void Motor::stop() noexcept {
-  set_speed(0);
+  set_speed(0.0f);
   return;
 }
 
@@ -54,7 +61,7 @@ int Motor::get_dir(void) const noexcept {
 }
 
 void Motor::set_speed(float speed) noexcept {
-    pwm.write(1.0f - speed); // active low
+    pwm.write(1.0f - speed); 
     return;
 }
 
