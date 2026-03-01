@@ -4,13 +4,14 @@
 #include "rgb_led.hpp"
 #include "printy.hpp"
 #include "C12832.h"
+#include "bluetooth.hpp" // [New] Include BLE header
 
 
 #define SLEEP(x) (ThisThread::sleep_for((x)))
 
-
+// [Updated] Added TASK_BLE to the state machine
 volatile enum {
-  IDLE, TASK1, TASK2
+  IDLE, TASK1, TASK2, TASK_BLE
 } task;
 
 Printy printy;
@@ -22,12 +23,16 @@ AnalogIn potR(PA_1);
 C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 InterruptIn jsfire(PB_5);
 InterruptIn js_up(PA_4);
+DigitalOut board_led(LED1); // [New] For Task 6 feedback
 
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
 
 BufferedSerial pc(USBTX, USBRX, 115200);
+// [New] BLE Serial at 9600 baud
+// PA_11 = TX, PA_12 = RX
+BufferedSerial ble(PA_11, PA_12, 9600);
 
 bool printed = false;
 
@@ -87,6 +92,7 @@ static void do_square(void) {
   return;
 }
 
+// [Updated] Modified toggle_state to include TASK_BLE
 void toggle_state(void) {
   printed = false;
   switch (task) {
@@ -99,7 +105,11 @@ void toggle_state(void) {
     break;
 
     case TASK2:
-      task = IDLE;
+      task = TASK_BLE; // Transition to BLE [New]
+    break;
+
+    case TASK_BLE: 
+      task = IDLE; // Back to IDLE
     break;
   }
 }
@@ -159,6 +169,20 @@ int main() {
         lcd.cls();
         do_square();
         task = IDLE;
+      break;
+
+      // [New] Task 6: Bluetooth Command Mode
+      case TASK_BLE:
+        if (!printed) {
+          lcd.cls();
+          lcd.locate(0,0);
+          lcd.printf("Task 6: BLE Mode");
+          lcd.locate(0,10);
+          lcd.printf("Waiting for phone...");
+          printed = true;
+        }
+        // Logic from bluetooth.hpp using BufferedSerial ble
+        handle_ble_command(ble, board_led, lcd); 
       break;
 
       default:
