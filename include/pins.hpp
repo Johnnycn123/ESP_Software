@@ -68,9 +68,12 @@
  * Green: Enable Signals
  */
 
-static constexpr PinName MDB_ENABLE = PA_12;
+static constexpr PinName MDB_ENABLE = PA_3;  // GPIO to enable MDB module(changed from PA_12)
 static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
 
+// BLE Serial pins
+static constexpr PinName BLE_TX = PA_11;
+static constexpr PinName BLE_RX = PA_12;
 
 static constexpr PinName M1_CHA = PA_13;
 static constexpr PinName M1_CHB = PA_14;

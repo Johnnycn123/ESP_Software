@@ -30,9 +30,7 @@ Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
 
 BufferedSerial pc(USBTX, USBRX, 115200);
-// [New] BLE Serial at 9600 baud
-// PA_11 = TX, PA_12 = RX
-BufferedSerial ble(PA_11, PA_12, 9600);
+BufferedSerial ble(BLE_TX, BLE_RX, 9600);
 
 bool printed = false;
 
