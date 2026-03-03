@@ -4,10 +4,6 @@
 #include <chrono>
 
 
-#define M1_BACK 1
-#define M1_FWD 0
-#define M2_BACK 0
-#define M2_FWD 1
 
 
 Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName chA, PinName chB) noexcept

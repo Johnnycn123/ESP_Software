@@ -18,7 +18,7 @@
   motor2.set_speed(0.6f);\
   SLEEP((span));\
 
-#define gohalfm(span)\
+#define gohalfm(span) \
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\

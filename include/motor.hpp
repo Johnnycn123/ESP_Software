@@ -5,6 +5,11 @@
 #include "mbed.h"
 #include <cstdint>
 
+#define M1_BACK 1
+#define M1_FWD 0
+#define M2_BACK 0
+#define M2_FWD 1
+
 // might be too slow for faster applications
 static constexpr int TICKER_PERIOD_US = 5000;
 

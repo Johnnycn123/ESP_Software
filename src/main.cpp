@@ -4,7 +4,7 @@
 #include "rgb_led.hpp"
 #include "printy.hpp"
 #include "C12832.h"
-#include "bluetooth.hpp" // [New] Include BLE header
+#include "bluetooth.hpp" 
 
 
 #define SLEEP(x) (ThisThread::sleep_for((x)))
@@ -180,7 +180,7 @@ int main() {
           printed = true;
         }
         // Logic from bluetooth.hpp using BufferedSerial ble
-        handle_ble_command(ble, board_led, lcd); 
+        handle_ble_task(ble, board_led); 
       break;
 
       default:
