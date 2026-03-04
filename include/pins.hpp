@@ -6,7 +6,7 @@
 #define motors_low \
   motor1.set_speed(0.0f);\
   motor2.set_speed(0.0f);\
-  SLEEP(500ms);\
+  SLEEP(500);\
 
 #define turn_aclkw(span) \
   motor1.set_speed(0.6f);\
@@ -25,15 +25,15 @@
 
 #define turn_180(span)\
   motor1.set_dir(1);\
-  SLEEP(100ms);\
+  SLEEP(100);\
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\
-  motor1.set_dir(0);\
+  motor1.set_dir(0);
 #define motors_low \
   motor1.set_speed(0.0f);\
   motor2.set_speed(0.0f);\
-  SLEEP(500ms);\
+  SLEEP(500);\
 
 #define turn_aclkw(span) \
   motor1.set_speed(0.6f);\
@@ -52,7 +52,7 @@
 
 #define turn_180(span)\
   motor1.set_dir(1);\
-  SLEEP(100ms);\
+  SLEEP(100);\
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\
@@ -68,8 +68,14 @@
  * Green: Enable Signals
  */
 
-static constexpr PinName MDB_ENABLE = PA_12;
+static constexpr PinName MDB_ENABLE = PA_10; //changed from PA_12
 static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
+
+//BLE
+static constexpr PinName BT_TX = PA_11; 
+static constexpr PinName BT_RX = PA_12;
+
+static constexpr PinName BT_STATUS_LED = D5;
 
 
 static constexpr PinName M1_CHA = PA_13;
