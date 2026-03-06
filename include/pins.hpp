@@ -75,6 +75,10 @@ static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
 static constexpr PinName BLE_TX = PA_11;
 static constexpr PinName BLE_RX = PA_12;
 
+// Sensor Pins
+static constexpr PinName SENS_AIN[] = {PC_2, PC_3, PA_5, PA_6, PA_7, PC_4};
+static constexpr PinName SENS_EN[] = {PB_13, PB_14, PB_15};
+
 static constexpr PinName M1_CHA = PA_13;
 static constexpr PinName M1_CHB = PA_14;
 static constexpr PinName BIPOLAR1 = PC_12; 
