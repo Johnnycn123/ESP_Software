@@ -1,12 +1,11 @@
 #include "mbed.h"
 #include "motor.hpp"
+#include "printy.hpp"
 #include "pins.hpp"
 #include "C12832.h"
 #include "bluetooth.hpp" 
 #include <string.h>
 
-#define M1_FWD 1
-#define M2_FWD 1
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
 // [Updated] Added TASK_BLE to the state machine
@@ -24,16 +23,16 @@ AnalogIn potR(PA_1);
 // LCD Initialization
 C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 
-InterruptIn jsfire(PB_5);
-InterruptIn js_up(PA_4);
+InterruptIn jsfire(JS_FIRE);
+InterruptIn js_up(JS_UP);
 DigitalOut board_led(LED1); // [New] For Task 6 feedback
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
 
 BufferedSerial pc(USBTX, USBRX, 115200);
-BufferedSerial ble(BLE_TX, BLE_RX, 9600);
-//DigitalOut status_led(D5); 
+BufferedSerial bt(BT_TX, BT_RX, 9600);
+DigitalOut status_led(BT_STATUS_LED); 
 
 bool printed = false;
 int lcd_counter = 0;
@@ -188,7 +187,7 @@ int main() {
           printed = true;
         }
         // Logic from bluetooth.hpp using BufferedSerial ble
-        handle_ble_task(ble, board_led); 
+        handle_ble_task(bt, board_led); 
       break;
 
       default:

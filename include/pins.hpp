@@ -71,6 +71,9 @@
 static constexpr PinName MDB_ENABLE = PA_10; //changed from PA_12
 static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
 
+static constexpr PinName JS_FIRE = PB_5; 
+static constexpr PinName JS_UP = PA_4; 
+
 //BLE
 static constexpr PinName BT_TX = PA_11; 
 static constexpr PinName BT_RX = PA_12;
