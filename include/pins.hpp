@@ -6,7 +6,7 @@
 #define motors_low \
   motor1.set_speed(0.0f);\
   motor2.set_speed(0.0f);\
-  SLEEP(500ms);\
+  SLEEP(500);\
 
 #define turn_aclkw(span) \
   motor1.set_speed(0.6f);\
@@ -25,15 +25,15 @@
 
 #define turn_180(span)\
   motor1.set_dir(1);\
-  SLEEP(100ms);\
+  SLEEP(100);\
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\
-  motor1.set_dir(0);\
+  motor1.set_dir(0);
 #define motors_low \
   motor1.set_speed(0.0f);\
   motor2.set_speed(0.0f);\
-  SLEEP(500ms);\
+  SLEEP(500);\
 
 #define turn_aclkw(span) \
   motor1.set_speed(0.6f);\
@@ -52,7 +52,7 @@
 
 #define turn_180(span)\
   motor1.set_dir(1);\
-  SLEEP(100ms);\
+  SLEEP(100);\
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\
@@ -68,12 +68,14 @@
  * Green: Enable Signals
  */
 
-static constexpr PinName MDB_ENABLE = PA_3;  // GPIO to enable MDB module(changed from PA_12)
+static constexpr PinName MDB_ENABLE = PA_10; //changed from PA_12
 static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
 
-// BLE Serial pins
-static constexpr PinName BLE_TX = PA_11;
-static constexpr PinName BLE_RX = PA_12;
+//BLE
+static constexpr PinName BT_TX = PA_11; 
+static constexpr PinName BT_RX = PA_12;
+
+static constexpr PinName BT_STATUS_LED = D5;
 
 // Sensor Pins
 static constexpr PinName SENS_AIN[] = {PC_2, PC_3, PA_5, PA_6, PA_7, PC_4};

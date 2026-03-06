@@ -28,6 +28,7 @@ mbed_settings.py
 tags
 .hg/
 
+<<<<<<< HEAD
 # ============================
 # 4. Ignore Python cache files
 # ============================
@@ -39,3 +40,21 @@ __pycache__/
 # ============================
 GettingStarted.html
 mbed_config.h
+=======
+22space.sh
+.clang-format
+22space.py
+DONTFORGETTOPULL
+
+
+/mbed-venv/
+
+/*
+
+!/src/
+!/include/
+!/.gitignore
+!/readme.txt
+!/main.cpp
+!/pins.hpp
+>>>>>>> 7f25f4203f2530ee6d2da7a9d561b000dc1f4242
