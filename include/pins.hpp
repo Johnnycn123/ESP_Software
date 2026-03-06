@@ -69,7 +69,7 @@
  */
 
 static constexpr PinName MDB_ENABLE = PA_10; //changed from PA_12
-static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
+static constexpr PinName LCD_PINS[] = {PA_7, PA_5, PA_6, PA_8, PB_6};
 
 static constexpr PinName JS_FIRE = PB_5; 
 static constexpr PinName JS_UP = PA_4; 
@@ -78,7 +78,7 @@ static constexpr PinName JS_UP = PA_4;
 static constexpr PinName BT_TX = PA_11; 
 static constexpr PinName BT_RX = PA_12;
 
-static constexpr PinName BT_STATUS_LED = D5;
+static constexpr PinName BT_STATUS_LED = PB_4;
 
 // Sensor Pins
 static constexpr PinName SENS_AIN[] = {PC_2, PC_3, PA_5, PA_6, PA_7, PC_4};
