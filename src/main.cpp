@@ -10,7 +10,7 @@
 
 // [Updated] Added TASK_BLE to the state machine
 volatile enum {
-  IDLE, TASK1, TASK2, TASK_BLE
+  IDLE, TASK1, TASK2, TASK3, TASK_BLE
 } task;
 
 Printy printy;
@@ -49,6 +49,14 @@ void check_bluetooth() {
     }
 }
 
+// Line Sensors Initialization
+DigitalIn s1(LS1);
+DigitalIn s2(LS2);
+DigitalIn s3(LS3);
+DigitalIn s4(LS4);
+DigitalIn s5(LS5);
+DigitalIn s6(LS6);
+
 // Set the Bluetooth broadcast name to "group11"
 void setup_bluetooth_name() {
     bt.write("AT+NAMEgroup11", 14);
@@ -81,7 +89,11 @@ void toggle_state(void) {
     break;
 
     case TASK2:
-      task = TASK_BLE; // Transition to BLE [New]
+      task = TASK3;
+    break;
+
+    case TASK3:
+      task = TASK_BLE; // Transition to BLE
     break;
 
     case TASK_BLE: 
@@ -175,7 +187,24 @@ int main() {
         task = IDLE;
       break;
 
-      // [New] Task 6: Bluetooth Command Mode
+      case TASK3:
+        if (!printed) {
+          lcd.cls();
+          lcd.locate(0,0);
+          lcd.printf("Task 3: Sensor Read");
+          printed = true;
+        }
+        int v1=s1.read();
+        int v2=s2.read();
+        int v3=s3.read();
+        int v4=s4.read();
+        int v5=s5.read();
+        int v6=s6.read();
+        printf("Sensors:%d %d %d %d %d %d\n",v1,v2,v3,v4,v5,v6);
+        ThisThread::sleep_for(50);
+      break;
+
+      // Task 6: Bluetooth Command Mode
       case TASK_BLE:
         if (!printed) {
           lcd.cls();

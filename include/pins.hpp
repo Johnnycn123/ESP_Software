@@ -96,4 +96,12 @@ static constexpr PinName BIPOLAR2 = PC_10;
 static constexpr PinName M2_DIROUT = PC_4;
 static constexpr PinName M2_PWMOUT = PB_7;
 
+// Line Sensor Pins
+static constexpr PinName LS1=PA_0;
+static constexpr PinName LS2=PA_1;
+static constexpr PinName LS3=PA_4;
+static constexpr PinName LS4=PB_0;
+static constexpr PinName LS5=PB_1;
+static constexpr PinName LS6=PB_3;
+
 #endif
