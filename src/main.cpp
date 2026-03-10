@@ -48,8 +48,7 @@ void check_bluetooth() {
 
 // Set the Bluetooth broadcast name to "group11"
 void setup_bluetooth_name() {
-    const char* name_cmd = "AT+NAMEgroup11";
-    bt.write(name_cmd, strlen(name_cmd));
+    bt.write("AT+NAMEgroup11", 14);
     ThisThread::sleep_for(500ms);
 }
 
