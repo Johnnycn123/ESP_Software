@@ -187,7 +187,7 @@ int main() {
         task = IDLE;
       break;
 
-      case TASK3:
+      case TASK3: {
         if (!printed) {
           lcd.cls();
           lcd.locate(0,0);
@@ -201,7 +201,8 @@ int main() {
         int v5=s5.read();
         int v6=s6.read();
         printf("Sensors:%d %d %d %d %d %d\n",v1,v2,v3,v4,v5,v6);
-        ThisThread::sleep_for(50);
+        ThisThread::sleep_for(50ms);
+      }
       break;
 
       // Task 6: Bluetooth Command Mode
