@@ -4,7 +4,9 @@
 #include "pins.hpp"
 #include "C12832.h"
 #include "bluetooth.hpp" 
+#include "lsens.hpp"
 #include <string.h>
+#include <stdlib.h>
 
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
@@ -48,14 +50,6 @@ void check_bluetooth() {
         }
     }
 }
-
-// Line Sensors Initialization
-DigitalIn s1(LS1);
-DigitalIn s2(LS2);
-DigitalIn s3(LS3);
-DigitalIn s4(LS4);
-DigitalIn s5(LS5);
-DigitalIn s6(LS6);
 
 // Set the Bluetooth broadcast name to "group11"
 void setup_bluetooth_name() {
@@ -109,6 +103,8 @@ void toggle_dir(void) {
 }
 
 int main() {
+  float *sens_read = new float[6]; 
+
   // Give hardware time to settle
   ThisThread::sleep_for(200ms);
   lcd.cls();
@@ -118,6 +114,9 @@ int main() {
   // Bluetooth configuration
   bt.set_blocking(false);
   setup_bluetooth_name();
+
+  // Line Sensor instantiation
+  lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6);
 
   // Initial hardware states
   task = IDLE;
@@ -194,13 +193,9 @@ int main() {
           lcd.printf("Task 3: Sensor Read");
           printed = true;
         }
-        int v1=s1.read();
-        int v2=s2.read();
-        int v3=s3.read();
-        int v4=s4.read();
-        int v5=s5.read();
-        int v6=s6.read();
-        printf("Sensors:%d %d %d %d %d %d\n",v1,v2,v3,v4,v5,v6);
+        
+        lsensor.read_all(sens_read, 0); 
+        printf("\rSensors:%.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
         ThisThread::sleep_for(50ms);
       }
       break;
@@ -222,5 +217,8 @@ int main() {
       default:
       break;
     }
+    fflush(NULL);
   }
+  free(sens_read);
+  return 0;
 }

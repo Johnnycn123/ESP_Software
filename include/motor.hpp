@@ -19,7 +19,7 @@ static_assert((TICKER_PERIOD_US != 0),
               "Ticker period must be non 0 COMPILATION ERROR");
 
 class Motor {
-  public:
+  protected:
   float duty_cycle; // percentage
   int pulse_count;
   int period; // in microseconds
