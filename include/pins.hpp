@@ -18,7 +18,7 @@
   motor2.set_speed(0.6f);\
   SLEEP((span));\
 
-#define gohalfm(span)\
+#define gohalfm(span) \
   motor1.set_speed(0.6f);\
   motor2.set_speed(0.6f);\
   SLEEP((span));\
@@ -69,14 +69,20 @@
  */
 
 static constexpr PinName MDB_ENABLE = PA_10; //changed from PA_12
-static constexpr PinName LCD_PINS[] = {D11, D13, D12, D7, D10};
+static constexpr PinName LCD_PINS[] = {PA_7, PA_5, PA_6, PA_8, PB_6};
+
+static constexpr PinName JS_FIRE = PB_5; 
+static constexpr PinName JS_UP = PA_4; 
 
 //BLE
 static constexpr PinName BT_TX = PA_11; 
 static constexpr PinName BT_RX = PA_12;
 
-static constexpr PinName BT_STATUS_LED = D5;
+static constexpr PinName BT_STATUS_LED = PB_4;
 
+// Sensor Pins
+static constexpr PinName SENS_AIN[] = {PC_2, PC_3, PA_5, PA_6, PA_7, PC_4};
+static constexpr PinName SENS_EN[] = {PB_13, PB_14, PB_15};
 
 static constexpr PinName M1_CHA = PA_13;
 static constexpr PinName M1_CHB = PA_14;

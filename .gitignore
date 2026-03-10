@@ -1,19 +1,46 @@
-/__pycache__
-/BUILD
-/mbed-os
-mbed-os.lib
-mbed_settings.py
+# ============================
+# 1. Ignore build artifacts and compiled files
+# ============================
+BUILD/
+*.o
+*.bin
+*.elf
+*.hex
+*.map
+
+# ============================
+# 2. Ignore large library directories (keep .lib files)
+# ============================
+# General rule: Mbed automatically downloads these folders based on .lib files
+mbed-os/
+C12832/
+Nucleo_F401RE_DS271_Battery_Monitor/
+# Ignore QEI folder if generated
+QEI/
+
+# ============================
+# 3. Ignore local development environment configurations
+# ============================
+.vscode/
 .mbed
-cpy.sh
+mbed_settings.py
 .python-version
-QEI.lib
 tags
 .hg/
-/Nucleo_F401RE_DS271_Battery_Monitor
-Nucleo_F401RE_DS271_Battery_Monitor.lib
-C12832.lib
-/C12832
 
+<<<<<<< HEAD
+# ============================
+# 4. Ignore Python cache files
+# ============================
+__pycache__/
+*.pyc
+
+# ============================
+# 5. Ignore documentation and generated files
+# ============================
+GettingStarted.html
+mbed_config.h
+=======
 22space.sh
 .clang-format
 22space.py
@@ -30,3 +57,4 @@ DONTFORGETTOPULL
 !/readme.txt
 !/main.cpp
 !/pins.hpp
+>>>>>>> 7f25f4203f2530ee6d2da7a9d561b000dc1f4242
