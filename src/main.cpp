@@ -19,14 +19,14 @@ Printy printy;
 
 // Hardware object definitions
 DigitalOut mdb_enable(MDB_ENABLE);
-AnalogIn potL(PA_0); 
-AnalogIn potR(PA_1);
+AnalogIn potL(POT_LIN); 
+AnalogIn potR(POT_RIN);
 
 // LCD Initialization
 C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 
 InterruptIn jsfire(JS_FIRE);
-InterruptIn js_up(JS_UP);
+//InterruptIn js_up(JS_UP);
 DigitalOut board_led(LED1); // [New] For Task 6 feedback
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
@@ -35,6 +35,9 @@ Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
 BufferedSerial pc(USBTX, USBRX, 115200);
 BufferedSerial bt(BT_TX, BT_RX, 9600);
 DigitalOut status_led(BT_STATUS_LED); 
+
+// Line Sensor Instantiation
+lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
 bool printed = false;
 int lcd_counter = 0;
@@ -57,7 +60,7 @@ void setup_bluetooth_name() {
     ThisThread::sleep_for(500ms);
 }
 
-// Drive robot in a square pattern
+/* Drive robot in a square pattern
 static void do_square(void) {
   motors_low; gohalfm(500);
   motors_low; turn_clkw(490);
@@ -69,6 +72,7 @@ static void do_square(void) {
   motors_low; turn_180(480);
   motors_low;
 }
+*/
 
 // [Updated] Modified toggle_state to include TASK_BLE
 void toggle_state(void) {
@@ -111,13 +115,6 @@ int main() {
   lcd.locate(0,0);
   lcd.printf("Initializing...");
 
-  // Bluetooth configuration
-  bt.set_blocking(false);
-  setup_bluetooth_name();
-
-  // Line Sensor instantiation
-  lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6);
-
   // Initial hardware states
   task = IDLE;
   mdb_enable = 1; 
@@ -125,6 +122,12 @@ int main() {
   motor1.set_dir(M1_FWD);
   motor2.set_dir(M2_FWD);
   motors_low;
+  lsensor.enable(0);
+
+
+  // Bluetooth configuration
+  bt.set_blocking(false);
+  setup_bluetooth_name();
 
   // Set up interrupts
   jsfire.rise(&toggle_state);
@@ -136,9 +139,7 @@ int main() {
     switch (task) {
       case IDLE:
         if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("IDLE: group11");
+          printf("\r\n\nIDLE: group11\n");
           motor1.set_speed(0.0f);
           motor2.set_speed(0.0f);
           printed = true;
@@ -147,9 +148,8 @@ int main() {
         
         // Update display only when hardware state changes
         if (last_led_state != status_led) {
-            lcd.locate(0,12);
             // INVERTED Logic: Show OFF when LED is ON (1), and ON when LED is OFF (0)
-            lcd.printf("LED Status: %s ", (status_led ? "OFF" : "ON ")); 
+            printf("\rLED Status: %s ", (status_led ? "OFF" : "ON ")); 
             last_led_state = status_led;
         }
         ThisThread::sleep_for(50ms);
@@ -157,9 +157,7 @@ int main() {
 
       case TASK1:
         if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 1: Pot Control");
+          printf("\r\n\nTask 1: Pot Control");
           printed = true;
         }
         motor1.set_speed(potL.read());
@@ -177,26 +175,22 @@ int main() {
 
       case TASK2:
         if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 2: Square Run");
+          printf("\r\n\nTask 2: Square Run\n");
           printed = true;
         }
-        do_square();
-        task = IDLE;
+        //do_square();
+        //task = IDLE;
       break;
 
       case TASK3: {
         if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 3: Sensor Read");
+          printf("\r\n\nTask 3: Sensor Read\n");
           printed = true;
         }
         
         lsensor.read_all(sens_read, 0); 
-        printf("\rSensors:%.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
-        ThisThread::sleep_for(50ms);
+        printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
+        ThisThread::sleep_for(500ms);
       }
       break;
 
@@ -219,6 +213,6 @@ int main() {
     }
     fflush(NULL);
   }
-  free(sens_read);
+  delete sens_read;
   return 0;
 }
