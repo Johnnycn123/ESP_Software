@@ -60,3 +60,79 @@ eval "$(pyenv virtualenv-init - bash)"
 - [Official MBed CLI1 Set Up Guide](https://os.mbed.com/docs/mbed-os/v6.16/build-tools/install-and-set-up.html)
 - Arduous trial and error mostly
 
+🚀 How to Set Up and Run This Project in VS Code (Local Environment)
+Welcome to the Group 11 repository! If you are pulling this code for the first time, you might see a bunch of red error lines in VS Code. Don't panic! The code is completely fine. Because the Mbed OS library is huge, we don't upload it to GitHub.
+
+Please follow this step-by-step guide to configure your local VS Code environment correctly.
+
+🛠️ Prerequisites
+Before you start, make sure you have the following installed on your PC:
+
+Visual Studio Code with the C/C++ extension installed.
+
+Mbed CLI (Command Line Interface).
+
+GNU Arm Embedded Toolchain (e.g., GCC 9 2020-q2-update).
+
+Step 1: Clone the Repository
+Open your terminal (or VS Code terminal) and clone the repository to your local machine:
+
+Bash
+git clone <YOUR_GITHUB_REPO_URL>
+cd <YOUR_REPO_FOLDER_NAME>
+Step 2: Download the Missing Mbed OS (Crucial!)
+Since the mbed-os folder is ignored in our .gitignore to keep the repo clean, you need to download the actual library files based on our configuration (Mbed OS 6.17.0).
+
+Run the following command in the terminal at the root of the project:
+
+Bash
+mbed deploy
+Wait a few minutes. This command will read the .lib files and download the complete Mbed OS source code into your folder.
+
+Step 3: Fix VS Code "Fake" Errors (IntelliSense Setup)
+Even after downloading the library, VS Code might still show "undeclared identifier" errors because it doesn't know we are programming for an ARM microcontroller. Let's fix the IntelliSense:
+
+3.1 Generate the Configuration
+Run this command to automatically generate a VS Code configuration folder for our board (Nucleo F401RE):
+
+Bash
+mbed export -i vscode_gcc_arm -m NUCLEO_F401RE
+3.2 Tweak the Configuration File
+In the VS Code explorer, open the newly generated .vscode/c_cpp_properties.json file.
+
+Find the "compilerPath" line. Ensure it points to your actual ARM GCC executable path. Example (Windows):
+"compilerPath": "C:\\Program Files (x86)\\GNU Arm Embedded Toolchain\\9 2020-q2-update\\bin\\arm-none-eabi-g++.exe", (Don't forget the .exe at the end!)
+
+Find "intelliSenseMode" and change it to:
+"intelliSenseMode": "windows-gcc-arm", (or "gcc-arm" for Mac/Linux).
+
+Save the file.
+
+3.3 Force VS Code to Wake Up
+Sometimes VS Code disables its error-checking engine accidentally. Let's force it on:
+
+Press Ctrl + , to open VS Code Settings.
+
+Search for intelliSenseEngine. Ensure C_Cpp: Intelli Sense Engine is set to default (NOT Tag Parser).
+
+Search for errorSquiggles. Ensure C_Cpp: Error Squiggles is set to enabled (NOT enabledIfIncludesResolve).
+
+Press Ctrl + Shift + P, type Reload Window, and hit Enter.
+
+Give the database icon at the bottom right a minute to spin. Once it finishes, all fake red lines should disappear!
+
+Step 4: Compile the Code
+To build the project and generate the executable .bin file, run:
+
+Bash
+mbed compile -m NUCLEO_F401RE -t GCC_ARM
+If the compilation is successful, it will say Success! and show you the path to the generated .bin file (usually inside BUILD/NUCLEO_F401RE/GCC_ARM/).
+
+Step 5: Flash the Microcontroller
+Plug your STM32 Nucleo-F401RE board into your computer via USB. It will appear as a USB flash drive (usually named NODE_F401RE).
+
+Drag and drop the generated .bin file into this drive.
+
+The lights on the board will flash rapidly. Once it's done, press the black RESET button on the board.
+
+Your code is now running! 🎉
