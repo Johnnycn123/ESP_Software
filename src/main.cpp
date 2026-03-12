@@ -10,7 +10,6 @@
 
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
-// [Updated] Added TASK_BLE to the state machine
 volatile enum {
   IDLE, TASK1, TASK2, TASK3, TASK_BLE
 } task;
@@ -27,7 +26,7 @@ C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 
 InterruptIn jsfire(JS_FIRE);
 //InterruptIn js_up(JS_UP);
-DigitalOut board_led(LED1); // [New] For Task 6 feedback
+DigitalOut board_led(LED1);
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
@@ -43,16 +42,13 @@ bool printed = false;
 int lcd_counter = 0;
 bool last_led_state = false; 
 
-// Poll Bluetooth for incoming data ('1' or '0')
-void check_bluetooth() {
-    if (bt.readable()) {
-        char c;
-        if (bt.read(&c, 1) > 0) {
-            if (c == '1') status_led = 0;      // Physical LED ON (i dont know why but the logic is inverted)
-            else if (c == '0') status_led = 1; // Physical LED OFF
-        }
-    }
-}
+// Bluetooth polling used outside of the dedicated BLE task.  Rather
+// than duplicating the logic here we delegate to the helper in
+// bluetooth.hpp, passing `invert=true` because the status LED is wired
+// with inverted logic.
+//
+// The original `check_bluetooth()` implementation was removed; callers
+// simply invoke `handle_ble_task` directly.
 
 // Set the Bluetooth broadcast name to "group11"
 void setup_bluetooth_name() {
@@ -74,7 +70,6 @@ static void do_square(void) {
 }
 */
 
-// [Updated] Modified toggle_state to include TASK_BLE
 void toggle_state(void) {
   printed = false;
   switch (task) {
@@ -91,11 +86,11 @@ void toggle_state(void) {
     break;
 
     case TASK3:
-      task = TASK_BLE; // Transition to BLE
+      task = TASK_BLE;
     break;
 
     case TASK_BLE: 
-      task = IDLE; // Back to IDLE
+      task = IDLE;
     break;
   }
 }
@@ -134,7 +129,8 @@ int main() {
   
   lcd.cls();
   while(1) {
-    check_bluetooth();
+    // always poll the BLE module and update the status LED (inverted)
+    handle_ble_task(bt, status_led, true);
 
     switch (task) {
       case IDLE:
@@ -204,7 +200,7 @@ int main() {
           lcd.printf("Waiting for phone...");
           printed = true;
         }
-        // Logic from bluetooth.hpp using BufferedSerial ble
+        // delegate BLE command handling (non‑inverted) to bluetooth.hpp
         handle_ble_task(bt, board_led); 
       break;
 
