@@ -102,7 +102,7 @@ void toggle_dir(void) {
 }
 
 int main() {
-  float *sens_read = new float[6]; 
+  float sens_read[6] = {0}; 
 
   // Give hardware time to settle
   ThisThread::sleep_for(200ms);
@@ -209,6 +209,5 @@ int main() {
     }
     fflush(NULL);
   }
-  delete sens_read;
   return 0;
 }

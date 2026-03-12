@@ -1,4 +1,5 @@
 #include "lsens.hpp"
+#include <math.h>
 
 lsens::lsens(PinName sens1, PinName sens2, PinName sens3, PinName sens4, PinName sens5, PinName sens6, PinName e1, PinName e2, PinName e3) :
   s1(sens1),
@@ -11,39 +12,15 @@ lsens::lsens(PinName sens1, PinName sens2, PinName sens3, PinName sens4, PinName
   en2(e2),
   en3(e3)
   {
-
+  sensors = {&s1, &s2, &s3, &s4, &s5, &s6}; 
 }
 
 float lsens::read(int sel) {
-  switch (sel) {
-    case 1:
-      return s1.read();  
-    break;
-      
-    case 2:
-      return s2.read();  
-    break;
-      
-    case 3:
-      return s3.read();  
-    break;
-      
-    case 4:
-      return s4.read();  
-    break;
-      
-    case 5:
-      return s5.read();  
-    break;
-      
-    case 6:
-      return s6.read();  
-    break; 
-    
-    default:
-      return -1.0f;
-    break;
-  }
+  return (sel >= 0 && sel < 6) ? sensors[sel]->read() : -INFINITY;
+}
+
+float lsens::operator[](int sel) noexcept {
+  return read(sel);
 }
 
 void lsens::enable(int sel) {
@@ -103,12 +80,24 @@ int lsens::read_all(float *buff, int offs) {
     printf("\r[ERROR]: Null input buffer for sensor read\n");
     return -1;
   }
-  buff[0+offs] = s1.read();
-  buff[1+offs] = s2.read();
-  buff[2+offs] = s3.read();
-  buff[3+offs] = s4.read();
-  buff[4+offs] = s5.read();
-  buff[5+offs] = s6.read();
-  
+  int i = 0;
+  for (const auto& sensor : sensors) {
+    buff[(i++) + offs] = sensor->read();
+  }
   return 0;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
