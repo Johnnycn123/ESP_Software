@@ -88,21 +88,21 @@ static constexpr PinName BT_STATUS_LED = PB_4;
 static constexpr PinName M1_CHA    = PA_13;
 static constexpr PinName M1_CHB    = PA_14;
 static constexpr PinName BIPOLAR1  = PC_12; 
-static constexpr PinName M1_DIROUT = PC_2;
+static constexpr PinName M1_DIROUT = PC_11;
 static constexpr PinName M1_PWMOUT = PA_15;
 
 static constexpr PinName M2_CHA    = PB_2;
 static constexpr PinName M2_CHB    = PB_12;
 static constexpr PinName BIPOLAR2  = PC_10; 
-static constexpr PinName M2_DIROUT = PC_4;
+static constexpr PinName M2_DIROUT = PC_9;
 static constexpr PinName M2_PWMOUT = PB_7;
 
 // Line Sensor Pins
 static constexpr PinName LS1 = PC_1;
 static constexpr PinName LS2 = PA_4;
-static constexpr PinName LS3 = PC_3;
-static constexpr PinName LS4 = PB_0;
-static constexpr PinName LS5 = PB_1;
+static constexpr PinName LS3 = PC_4;
+static constexpr PinName LS4 = PC_3;
+static constexpr PinName LS5 = PC_2;
 static constexpr PinName LS6 = PC_5;
 static constexpr PinName SENS_EN[] = {PB_13, PB_14, PB_15};
 
