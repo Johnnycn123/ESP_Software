@@ -42,14 +42,6 @@ bool printed = false;
 int lcd_counter = 0;
 bool last_led_state = false; 
 
-// Bluetooth polling used outside of the dedicated BLE task.  Rather
-// than duplicating the logic here we delegate to the helper in
-// bluetooth.hpp, passing `invert=true` because the status LED is wired
-// with inverted logic.
-//
-// The original `check_bluetooth()` implementation was removed; callers
-// simply invoke `handle_ble_task` directly.
-
 // Set the Bluetooth broadcast name to "group11"
 void setup_bluetooth_name() {
     bt.write("AT+NAMEgroup11", 14);
