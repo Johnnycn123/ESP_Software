@@ -24,7 +24,7 @@ void Motor::calc_speed(void) noexcept {
   int dPulses = current_pulses - pulse_count;
   const float pulses_per_second = static_cast<float>(dPulses) /
                                   (static_cast<float>(TICKER_PERIOD_US) * 1e-6);
-  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f * 0.036;
+  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f * WHEEL_RAD;
   pulse_count = current_pulses;
 }
 

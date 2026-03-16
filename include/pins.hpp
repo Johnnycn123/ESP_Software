@@ -1,62 +1,6 @@
 #ifndef PINS_HPP
 #define PINS_HPP
 
-// old test code for TD1
-// to do: remove if unnecessary
-#define motors_low \
-  motor1.set_speed(0.0f);\
-  motor2.set_speed(0.0f);\
-  SLEEP(500);\
-
-#define turn_aclkw(span) \
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.0f);\
-  SLEEP((span));\
-
-#define turn_clkw(span) \
-  motor1.set_speed(0.0f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-
-#define gohalfm(span) \
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-
-#define turn_180(span)\
-  motor1.set_dir(1);\
-  SLEEP(100);\
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-  motor1.set_dir(0);
-#define motors_low \
-  motor1.set_speed(0.0f);\
-  motor2.set_speed(0.0f);\
-  SLEEP(500);\
-
-#define turn_aclkw(span) \
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.0f);\
-  SLEEP((span));\
-
-#define turn_clkw(span) \
-  motor1.set_speed(0.0f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-
-#define gohalfm(span)\
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-
-#define turn_180(span)\
-  motor1.set_dir(1);\
-  SLEEP(100);\
-  motor1.set_speed(0.6f);\
-  motor2.set_speed(0.6f);\
-  SLEEP((span));\
-  motor1.set_dir(0);\
 
 /* Colouring Guide
  * Red: Vdd or otherwise power high

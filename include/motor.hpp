@@ -10,10 +10,70 @@
 #define M2_BACK 0
 #define M2_FWD 1
 
+// old test code for TD1
+// to do: remove if unnecessary
+#define motors_low \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.0f);\
+  SLEEP(500);\
+
+#define turn_aclkw(span) \
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.0f);\
+  SLEEP((span));\
+
+#define turn_clkw(span) \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define gohalfm(span) \
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define turn_180(span)\
+  motor1.set_dir(1);\
+  SLEEP(100);\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+  motor1.set_dir(0);
+#define motors_low \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.0f);\
+  SLEEP(500);\
+
+#define turn_aclkw(span) \
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.0f);\
+  SLEEP((span));\
+
+#define turn_clkw(span) \
+  motor1.set_speed(0.0f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define gohalfm(span)\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+
+#define turn_180(span)\
+  motor1.set_dir(1);\
+  SLEEP(100);\
+  motor1.set_speed(0.6f);\
+  motor2.set_speed(0.6f);\
+  SLEEP((span));\
+  motor1.set_dir(0);\
+
+
 // might be too slow for faster applications
 static constexpr int TICKER_PERIOD_US = 5000;
 
 static constexpr int MTR_PRD_US = 10;
+
+static constexpr float WHEEL_RAD = 0.036f;
 
 static_assert((TICKER_PERIOD_US != 0),
               "Ticker period must be non 0 COMPILATION ERROR");
