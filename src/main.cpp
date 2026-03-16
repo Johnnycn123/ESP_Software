@@ -145,19 +145,13 @@ int main() {
 
       case TASK1:
         if (!printed) {
-          printf("\r\n\nTask 1: Pot Control");
+          printf("\r\n\nTask 1: Pot Control\n");
           printed = true;
         }
         motor1.set_speed(potL.read());
         motor2.set_speed(potR.read());
         
-        // Refresh display at ~2Hz
-        lcd_counter++;
-        if (lcd_counter >= 10) { 
-            lcd_counter = 0;
-            lcd.locate(0,12); 
-            lcd.printf("M1:%.2f M2:%.2f  ", motor1.get_speed(), motor2.get_speed());
-        }
+        printf("\rM1: %.2f M2: %.2f ", motor1.get_speed(), motor2.get_speed());
         ThisThread::sleep_for(50ms);
       break;
 
@@ -176,7 +170,7 @@ int main() {
           printed = true;
         }
         
-        lsensor.read_all(sens_read, 0); 
+        //lsensor.read_all(sens_read, 0); 
         printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
         ThisThread::sleep_for(500ms);
       }
