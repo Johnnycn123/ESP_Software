@@ -170,7 +170,7 @@ int main() {
           printed = true;
         }
         
-        //lsensor.read_all(sens_read, 0); 
+        lsensor.read_all(sens_read, 0); 
         printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
         ThisThread::sleep_for(500ms);
       }

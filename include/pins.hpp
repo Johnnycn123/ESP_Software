@@ -5,8 +5,8 @@
 /* Colouring Guide
  * Red: Vdd or otherwise power high
  * Black: GND or otherwise power low
- * Yellow: Motor PWM (+) or PwmOut 
- * Orange: Motor PWM (-) 
+ * Yellow: Motor (+) or PwmOut 
+ * Orange: Motor (-) 
  * Blue: Control GPIOs  
  * White: Encoder Channels
  * Green: Enable Signals
@@ -42,10 +42,10 @@ static constexpr PinName M2_DIROUT = PC_9;
 static constexpr PinName M2_PWMOUT = PB_7;
 
 // Line Sensor Pins
-static constexpr PinName LS1 = PC_1;
-static constexpr PinName LS2 = PA_4;
-static constexpr PinName LS3 = PC_4;
-static constexpr PinName LS4 = PC_3;
+static constexpr PinName LS1 = PC_0;
+static constexpr PinName LS2 = PB_1;
+static constexpr PinName LS3 = PC_3;
+static constexpr PinName LS4 = PC_4;
 static constexpr PinName LS5 = PC_2;
 static constexpr PinName LS6 = PC_5;
 static constexpr PinName SENS_EN[] = {PB_13, PB_14, PB_15};
