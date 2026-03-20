@@ -69,7 +69,7 @@
 
 
 // might be too slow for faster applications
-static constexpr int TICKER_PERIOD_US = 5000;
+static constexpr int TICKER_PERIOD_US = 20000;
 
 static constexpr int MTR_PRD_US = 10;
 

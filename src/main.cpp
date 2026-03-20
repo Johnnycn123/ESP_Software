@@ -28,8 +28,8 @@ InterruptIn jsfire(JS_FIRE);
 //InterruptIn js_up(JS_UP);
 DigitalOut board_led(LED1);
 
-Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHA, M1_CHB);
-Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHA, M2_CHB);
+Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA);
+Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHB, M2_CHA);
 
 BufferedSerial pc(USBTX, USBRX, 115200);
 BufferedSerial bt(BT_TX, BT_RX, 9600);
@@ -143,16 +143,22 @@ int main() {
         ThisThread::sleep_for(50ms);
       break;
 
-      case TASK1:
+      case TASK1:{
         if (!printed) {
           printf("\r\n\nTask 1: Pot Control\n");
           printed = true;
         }
-        motor1.set_speed(potL.read());
+
+        float m1_target = potL.read() * 2.0f; //this port is broken so we can scale it up to get a full range of speeds, but cap it at 100%
+        if (m1_target > 1.0f) m1_target = 1.0f; 
+        
+        motor1.set_speed(m1_target);
         motor2.set_speed(potR.read());
         
-        printf("\rM1: %.2f M2: %.2f ", motor1.get_speed(), motor2.get_speed());
+        printf("\rPotL: %.2f PotR: %.2f | M1: %.2f m/s M2: %.2f m/s  ", m1_target, potR.read(), motor1.get_speed(), motor2.get_speed());
+
         ThisThread::sleep_for(50ms);
+      }
       break;
 
       case TASK2:
