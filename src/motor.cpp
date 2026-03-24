@@ -7,7 +7,7 @@ Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName ch
     : duty_cycle(0), pulse_count(0), 
       period(prd_us), dirOut(dirPin), bipolar(bip),
       pwm(pwmPin), quad(chA, chB, NC, 256),
-      target_speed(0.0f), integral_error(0.0f), Kp(0.8f), Ki(5.0f) // <-- Initialize PID variables with conservative starting values
+      target_speed(0.0f), integral_error(0.0f), Kp(0.5f), Ki(5.0f) // <-- Initialize PID variables with conservative starting values
 {
         pwm.period_us(prd_us);
         pwm.write(1.0f); // The motor drive board speed is controlled by (100% - dutyCycle)

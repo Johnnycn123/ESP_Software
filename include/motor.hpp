@@ -71,7 +71,7 @@
 // might be too slow for faster applications
 static constexpr int TICKER_PERIOD_US = 20000;
 
-static constexpr int MTR_PRD_US = 10;
+static constexpr int MTR_PRD_US = 50; //changed to 20kHz
 
 static constexpr float WHEEL_RAD = 0.036f;
 
