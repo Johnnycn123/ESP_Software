@@ -84,6 +84,13 @@ class Motor {
   int pulse_count;
   int period; // in microseconds
   float current_speed;
+
+//PID Control Variables
+  float target_speed;   // Target physical speed (m/s)
+  float integral_error; // Accumulated error over time (Integral)
+  float Kp;             // Proportional gain (Reaction speed)
+  float Ki;             // Integral gain (Overcomes continuous resistance)
+
   DigitalOut dirOut; // GPIO pin for setting direction
   DigitalOut bipolar; 
 

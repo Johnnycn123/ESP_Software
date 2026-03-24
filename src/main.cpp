@@ -143,19 +143,49 @@ int main() {
         ThisThread::sleep_for(50ms);
       break;
 
-      case TASK1:{
+      case TASK1: {
         if (!printed) {
-          printf("\r\n\nTask 1: Pot Control\n");
+          printf("\r\n\nTask 1: PI Speed Control Demo\n");
+          lcd.cls();
+          lcd.locate(0,0);
+          lcd.printf("Task 1: PI Control");
           printed = true;
         }
+        
+        //Define the buggy's maximum physical speed (m/s)
+        //based on previous no-load tests(4.5) CHANGE THE VALUE IF NEEDED!!!
+        const float MAX_SPEED = 4.5f; 
 
-        float m1_target = potL.read() * 2.0f; //this port is broken so we can scale it up to get a full range of speeds, but cap it at 100%
-        if (m1_target > 1.0f) m1_target = 1.0f; 
+        //Compensate for the faulty M1 potentiometer (multiply by 2.0 and cap at 1.0)
+        float pot_left_val = potL.read() * 2.0f;
+        if (pot_left_val > 1.0f) pot_left_val = 1.0f; 
         
-        motor1.set_speed(m1_target);
-        motor2.set_speed(potR.read());
+        //M2 potentiometer is fully functional, read normally
+        float pot_right_val = potR.read(); 
+
+        //Map readings to target physical speed
+        //Convert the 0.0~1.0 potentiometer percentage to 0.0~4.5 m/s physical speed
+        float target_m1 = pot_left_val * MAX_SPEED;
+        float target_m2 = pot_right_val * MAX_SPEED;
+
+        //Send target speeds to the motors' PI controllers
+        motor1.set_speed(target_m1);
+        motor2.set_speed(target_m2);
         
-        printf("\rPotL: %.2f PotR: %.2f | M1: %.2f m/s M2: %.2f m/s  ", m1_target, potR.read(), motor1.get_speed(), motor2.get_speed());
+        //Get real speed
+        float real_m1 = motor1.get_speed();
+        float real_m2 = motor2.get_speed();
+
+        //Print telemetry data
+        //Print format: Tgt(Target Speed) | Real(Actual Speed)
+        printf("\rTgt(L:%.2f R:%.2f) | Real(M1:%.2f M2:%.2f)   ", 
+               target_m1, target_m2, real_m1, real_m2);
+        
+               
+        /*display actual speeds on the LCD
+        lcd.locate(0, 10);
+        lcd.printf("M1:%.2f M2:%.2f", real_m1, real_m2);
+        */
 
         ThisThread::sleep_for(50ms);
       }
