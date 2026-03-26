@@ -17,7 +17,7 @@
 static constexpr PinName MDB_ENABLE = PA_10; 
 
 // Application Shield Pins
-static constexpr PinName LCD_PINS[] = {PA_7, PA_5, PA_6, PA_8, PB_6};
+// static constexpr PinName LCD_PINS[] = {PA_7, PA_5, PA_6, PA_8, PB_6};
 static constexpr PinName JS_FIRE = PB_5; 
 static constexpr PinName JS_UP   = NC; 
 static constexpr PinName POT_LIN = PA_0;

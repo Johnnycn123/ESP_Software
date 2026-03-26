@@ -2,7 +2,7 @@
 #include "motor.hpp"
 #include "printy.hpp"
 #include "pins.hpp"
-#include "C12832.h"
+// #include "C12832.h"
 #include "bluetooth.hpp" 
 #include "lsens.hpp"
 #include <string.h>
@@ -22,7 +22,7 @@ AnalogIn potL(POT_LIN);
 AnalogIn potR(POT_RIN);
 
 // LCD Initialization
-C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
+// C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 
 InterruptIn jsfire(JS_FIRE);
 //InterruptIn js_up(JS_UP);
@@ -39,12 +39,12 @@ DigitalOut status_led(BT_STATUS_LED);
 lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
 bool printed = false;
-int lcd_counter = 0;
+// int lcd_counter = 0;
 bool last_led_state = false; 
 
-// Set the Bluetooth broadcast name to "group11"
+// Set the Bluetooth broadcast name to "Group11"
 void setup_bluetooth_name() {
-    bt.write("AT+NAMEgroup11", 14);
+    bt.write("AT+NAMEGroup11", 14);
     ThisThread::sleep_for(500ms);
 }
 
@@ -98,9 +98,9 @@ int main() {
 
   // Give hardware time to settle
   ThisThread::sleep_for(200ms);
-  lcd.cls();
-  lcd.locate(0,0);
-  lcd.printf("Initializing...");
+  // lcd.cls();
+  // lcd.locate(0,0);
+  // lcd.printf("Initializing...");
 
   // Initial hardware states
   task = IDLE;
@@ -119,7 +119,7 @@ int main() {
   // Set up interrupts
   jsfire.rise(&toggle_state);
   
-  lcd.cls();
+  // lcd.cls();
   while(1) {
     // always poll the BLE module and update the status LED (inverted)
     handle_ble_task(bt, status_led, true);
@@ -146,9 +146,9 @@ int main() {
       case TASK1: {
         if (!printed) {
           printf("\r\n\nTask 1: PI Speed Control Demo\n");
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 1: PI Control");
+          // lcd.cls();
+          // lcd.locate(0,0);
+          // lcd.printf("Task 1: PI Control");
           printed = true;
         }
         
@@ -215,11 +215,11 @@ int main() {
       // Task 6: Bluetooth Command Mode
       case TASK_BLE:
         if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 6: BLE Mode");
-          lcd.locate(0,10);
-          lcd.printf("Waiting for phone...");
+          // lcd.cls();
+          // lcd.locate(0,0);
+          // lcd.printf("Task 6: BLE Mode");
+          // lcd.locate(0,10);
+          // lcd.printf("Waiting for phone...");
           printed = true;
         }
         // delegate BLE command handling (non‑inverted) to bluetooth.hpp
