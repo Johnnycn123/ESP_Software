@@ -2,16 +2,18 @@
 #include "motor.hpp"
 #include "printy.hpp"
 #include "pins.hpp"
-#include "C12832.h"
+// #include "C12832.h"
 #include "bluetooth.hpp" 
 #include "lsens.hpp"
 #include <string.h>
 #include <stdlib.h>
+#include <cstdarg>
+#include <rtos.h>
 
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
 volatile enum {
-  IDLE, TASK1, TASK2, TASK3, TASK_BLE
+  IDLE, TASK1, TASK3
 } task;
 
 Printy printy;
@@ -22,7 +24,7 @@ AnalogIn potL(POT_LIN);
 AnalogIn potR(POT_RIN);
 
 // LCD Initialization
-C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
+// C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
 
 InterruptIn jsfire(JS_FIRE);
 //InterruptIn js_up(JS_UP);
@@ -39,28 +41,50 @@ DigitalOut status_led(BT_STATUS_LED);
 lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
 bool printed = false;
-int lcd_counter = 0;
-bool last_led_state = false; 
+// int lcd_counter = 0;
+bool last_led_state = false;
 
-// Set the Bluetooth broadcast name to "group11"
+// Mutex to protect serial write operations
+static Mutex serial_mutex;
+
+/**
+ * Safe dual-serial print function
+ * - Uses vsnprintf to prevent buffer overflows
+ * - Uses Mutex to ensure thread safety
+ * - Uses non-blocking writes for the BLE serial to prevent blocking the control thread
+ */
+void dual_printf(const char* format, ...) {
+    char buffer[256];
+    va_list args;
+    
+    // Format the string (with length checking)
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    
+    size_t len = strlen(buffer);
+    
+    // Critical section: Serial access protected by mutex
+    serial_mutex.lock();
+    
+    // USB Serial: Synchronous write (Baud rate is fast enough, won't block)
+    pc.write(buffer, len);
+    
+    // BLE Serial: Non-blocking write 
+    // Only write if the buffer has space to avoid blocking the main thread
+    if (bt.writable()) {
+        bt.write(buffer, len);
+    }
+    // If the buffer is full, the message is silently dropped to preserve control loop real-time performance
+    
+    serial_mutex.unlock();
+} 
+
+// Set the Bluetooth broadcast name to "Group11"
 void setup_bluetooth_name() {
-    bt.write("AT+NAMEgroup11", 14);
+    bt.write("AT+NAMEGroup11", 14);
     ThisThread::sleep_for(500ms);
 }
-
-/* Drive robot in a square pattern
-static void do_square(void) {
-  motors_low; gohalfm(500);
-  motors_low; turn_clkw(490);
-  motors_low; gohalfm(500);
-  motors_low; turn_clkw(520);
-  motors_low; gohalfm(500);
-  motors_low; turn_clkw(520);
-  motors_low; gohalfm(520);
-  motors_low; turn_180(480);
-  motors_low;
-}
-*/
 
 void toggle_state(void) {
   printed = false;
@@ -70,18 +94,10 @@ void toggle_state(void) {
     break;
 
     case TASK1:
-      task = TASK2;
-    break;
-
-    case TASK2:
       task = TASK3;
     break;
 
     case TASK3:
-      task = TASK_BLE;
-    break;
-
-    case TASK_BLE: 
       task = IDLE;
     break;
   }
@@ -95,14 +111,8 @@ void toggle_dir(void) {
 
 int main() {
   float sens_read[6] = {0}; 
-
-  // Give hardware time to settle
   ThisThread::sleep_for(200ms);
-  lcd.cls();
-  lcd.locate(0,0);
-  lcd.printf("Initializing...");
 
-  // Initial hardware states
   task = IDLE;
   mdb_enable = 1; 
   status_led = 0;
@@ -111,7 +121,6 @@ int main() {
   motors_low;
   lsensor.enable(0);
 
-
   // Bluetooth configuration
   bt.set_blocking(false);
   setup_bluetooth_name();
@@ -119,15 +128,14 @@ int main() {
   // Set up interrupts
   jsfire.rise(&toggle_state);
   
-  lcd.cls();
   while(1) {
-    // always poll the BLE module and update the status LED (inverted)
+
     handle_ble_task(bt, status_led, true);
 
     switch (task) {
       case IDLE:
         if (!printed) {
-          printf("\r\n\nIDLE: group11\n");
+          dual_printf("\r\n\nIDLE: group11\n");
           motor1.set_speed(0.0f);
           motor2.set_speed(0.0f);
           printed = true;
@@ -137,63 +145,65 @@ int main() {
         // Update display only when hardware state changes
         if (last_led_state != status_led) {
             // INVERTED Logic: Show OFF when LED is ON (1), and ON when LED is OFF (0)
-            printf("\rLED Status: %s ", (status_led ? "OFF" : "ON ")); 
+            dual_printf("\rLED Status: %s ", (status_led ? "OFF" : "ON ")); 
             last_led_state = status_led;
         }
         ThisThread::sleep_for(50ms);
       break;
 
-      case TASK1:{
+      case TASK1: {
         if (!printed) {
-          printf("\r\n\nTask 1: Pot Control\n");
+          dual_printf("\r\n\nTask 1: PI Speed Control Demo\n");
           printed = true;
         }
+        
+        // Define the buggy's maximum physical speed (m/s), CHANGE THE VALUE IF NEEDED!!!
+        const float MAX_SPEED = 4.5f; 
 
-        float m1_target = potL.read() * 2.0f; //this port is broken so we can scale it up to get a full range of speeds, but cap it at 100%
-        if (m1_target > 1.0f) m1_target = 1.0f; 
+        // Compensate for the faulty M1 potentiometer (multiply by 2.0 and cap at 1.0)
+        float pot_left_val = potL.read() * 2.0f;
+        if (pot_left_val > 1.0f) pot_left_val = 1.0f; 
         
-        motor1.set_speed(m1_target);
-        motor2.set_speed(potR.read());
+        // M2 potentiometer is fully functional, read normally
+        float pot_right_val = potR.read(); 
+
+        // Map readings to target physical speed
+        // Convert the 0.0~1.0 potentiometer percentage to 0.0~4.5 m/s physical speed
+        float target_m1 = pot_left_val * MAX_SPEED;
+        float target_m2 = pot_right_val * MAX_SPEED;
+
+        // Send target speeds to the motors' PI controllers
+        motor1.set_speed(target_m1);
+        motor2.set_speed(target_m2);
         
-        printf("\rPotL: %.2f PotR: %.2f | M1: %.2f m/s M2: %.2f m/s  ", m1_target, potR.read(), motor1.get_speed(), motor2.get_speed());
+        // Get real speed
+        float real_m1 = motor1.get_speed();
+        float real_m2 = motor2.get_speed();
+
+        // Decimated printing: Print once every 10 loops (500ms) to maintain 50ms PI control precision
+        static int print_counter = 0;
+        if (++print_counter >= 10) {
+          print_counter = 0;
+          // Print telemetry data
+          // Print format: Tgt(Target Speed) | Real(Actual Speed)
+          dual_printf("\rTgt(L:%.2f R:%.2f) | Real(M1:%.2f M2:%.2f)   ", 
+                 target_m1, target_m2, real_m1, real_m2);
+        }
 
         ThisThread::sleep_for(50ms);
       }
       break;
 
-      case TASK2:
-        if (!printed) {
-          printf("\r\n\nTask 2: Square Run\n");
-          printed = true;
-        }
-        //do_square();
-        //task = IDLE;
-      break;
-
       case TASK3: {
         if (!printed) {
-          printf("\r\n\nTask 3: Sensor Read\n");
+          dual_printf("\r\n\nTask 3: Sensor Read\n");
           printed = true;
         }
         
         lsensor.read_all(sens_read, 0); 
-        printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
+        dual_printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
         ThisThread::sleep_for(500ms);
       }
-      break;
-
-      // Task 6: Bluetooth Command Mode
-      case TASK_BLE:
-        if (!printed) {
-          lcd.cls();
-          lcd.locate(0,0);
-          lcd.printf("Task 6: BLE Mode");
-          lcd.locate(0,10);
-          lcd.printf("Waiting for phone...");
-          printed = true;
-        }
-        // delegate BLE command handling (non‑inverted) to bluetooth.hpp
-        handle_ble_task(bt, board_led); 
       break;
 
       default:

@@ -71,7 +71,7 @@
 // might be too slow for faster applications
 static constexpr int TICKER_PERIOD_US = 20000;
 
-static constexpr int MTR_PRD_US = 10;
+static constexpr int MTR_PRD_US = 50; //changed to 20kHz
 
 static constexpr float WHEEL_RAD = 0.036f;
 
@@ -84,6 +84,13 @@ class Motor {
   int pulse_count;
   int period; // in microseconds
   float current_speed;
+
+//PID Control Variables
+  float target_speed;   // Target physical speed (m/s)
+  float integral_error; // Accumulated error over time (Integral)
+  float Kp;             // Proportional gain (Reaction speed)
+  float Ki;             // Integral gain (Overcomes continuous resistance)
+
   DigitalOut dirOut; // GPIO pin for setting direction
   DigitalOut bipolar; 
 
