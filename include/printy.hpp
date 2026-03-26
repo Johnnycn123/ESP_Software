@@ -20,15 +20,18 @@ struct __precisionmanip {
   int val;
 };
 
+
+
 class Printy {
   private:
     BufferedSerial serial_out;
     template<typename T>
     void printbin(T num) noexcept;
     void serial_printf(const char* fmt, ...);
+    Base base;
   public:
     int precision = 0;
-    Base base;
+    constexpr static void* endl = nullptr;
     Printy() noexcept;
     Printy(const Printy&) noexcept = delete;
     Printy operator=(const Printy&) noexcept = delete;
@@ -55,7 +58,9 @@ class Printy {
       std::is_floating_point<T>::value, 
       Printy&
     >::type operator<<(const T& buff) noexcept;
-   
+    
+    Printy& operator<<(void*) noexcept;
+
 
     
     Printy& operator<<(Printy& (*fnmanip)(Printy&)) noexcept;
