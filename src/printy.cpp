@@ -1,7 +1,7 @@
 #include "printy.hpp"
 
 
-Printy::Printy() noexcept : serial_out(USBTX, USBRX, BAUD_RATE), precision(-1), base(Base::DEC) {}
+Printy::Printy() noexcept : serial_out(USBTX, USBRX, BAUD_RATE), base(Base::DEC), precision(-1) {}
 
 
 
@@ -42,6 +42,11 @@ Printy& Printy::bin(Printy& p) noexcept {
   return p;
 }
 
+Printy& Printy::operator<<(void*) noexcept {
+  serial_printf("\n\r");
+  fflush(NULL);
+  return *this;
+}
 
 __precisionmanip Printy::setprecision(int n) noexcept {
   return __precisionmanip{n};
