@@ -11,7 +11,7 @@
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
 volatile enum {
-  IDLE, TASK1, TASK2, TASK3, TASK_BLE
+  IDLE, TASK1, TASK2, TASK3
 } task;
 
 Printy printy;
@@ -78,10 +78,6 @@ void toggle_state(void) {
     break;
 
     case TASK3:
-      task = TASK_BLE;
-    break;
-
-    case TASK_BLE: 
       task = IDLE;
     break;
   }
@@ -210,20 +206,6 @@ int main() {
         printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
         ThisThread::sleep_for(500ms);
       }
-      break;
-
-      // Task 6: Bluetooth Command Mode
-      case TASK_BLE:
-        if (!printed) {
-          // lcd.cls();
-          // lcd.locate(0,0);
-          // lcd.printf("Task 6: BLE Mode");
-          // lcd.locate(0,10);
-          // lcd.printf("Waiting for phone...");
-          printed = true;
-        }
-        // delegate BLE command handling (non‑inverted) to bluetooth.hpp
-        handle_ble_task(bt, board_led); 
       break;
 
       default:
