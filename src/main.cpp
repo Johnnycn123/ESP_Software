@@ -30,8 +30,11 @@ InterruptIn jsfire(JS_FIRE);
 //InterruptIn js_up(JS_UP);
 DigitalOut board_led(LED1);
 
-Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA);
-Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHB, M2_CHA);
+// Set the motor PWM period to 50us (20 kHz)
+const int MTR_PRD_US = 50;
+
+Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA, M1_FWD, M1_BACK);
+Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHB, M2_CHA, M2_FWD, M2_BACK);
 
 BufferedSerial pc(USBTX, USBRX, 115200);
 BufferedSerial bt(BT_TX, BT_RX, 9600);
@@ -118,7 +121,9 @@ int main() {
   status_led = 0;
   motor1.set_dir(M1_FWD);
   motor2.set_dir(M2_FWD);
-  motors_low;
+  // Use the HAL interface to ensure that the motor is at a standstill at power-up
+  motor1.set_pwm_command(0.0f); 
+  motor2.set_pwm_command(0.0f);
   lsensor.enable(0);
 
   // Bluetooth configuration
@@ -136,8 +141,8 @@ int main() {
       case IDLE:
         if (!printed) {
           dual_printf("\r\n\nIDLE: group11\n");
-          motor1.set_speed(0.0f);
-          motor2.set_speed(0.0f);
+          motor1.set_pwm_command(0.0f);
+          motor2.set_pwm_command(0.0f);
           printed = true;
           last_led_state = !status_led; 
         }
@@ -153,41 +158,42 @@ int main() {
 
       case TASK1: {
         if (!printed) {
-          dual_printf("\r\n\nTask 1: PI Speed Control Demo\n");
+          dual_printf("\r\n\nTask 1: Direct PWM Control (Motor HAL)\n");
           printed = true;
         }
         
-        // Define the buggy's maximum physical speed (m/s), CHANGE THE VALUE IF NEEDED!!!
-        const float MAX_SPEED = 4.5f; 
-
-        // Compensate for the faulty M1 potentiometer (multiply by 2.0 and cap at 1.0)
-        float pot_left_val = potL.read() * 2.0f;
-        if (pot_left_val > 1.0f) pot_left_val = 1.0f; 
+        // Update motor speed readings from encoders
+        // MUST be called at fixed frequency (50ms) to maintain accurate speed measurement
+        motor1.update_speed(0.050f);
+        motor2.update_speed(0.050f);
         
-        // M2 potentiometer is fully functional, read normally
-        float pot_right_val = potR.read(); 
-
-        // Map readings to target physical speed
-        // Convert the 0.0~1.0 potentiometer percentage to 0.0~4.5 m/s physical speed
-        float target_m1 = pot_left_val * MAX_SPEED;
-        float target_m2 = pot_right_val * MAX_SPEED;
-
-        // Send target speeds to the motors' PI controllers
-        motor1.set_speed(target_m1);
-        motor2.set_speed(target_m2);
+        // Read potentiometers and remap to PWM command range [-1.0, 1.0]
+        // Potentiometer range: [0.0, 1.0] → we remap to [-1.0, 1.0]
+        float pot_left_val = potL.read() * 2.0f - 1.0f;   // Remap [0, 1] → [-1, 1]
+        float pot_right_val = potR.read() * 2.0f - 1.0f;
         
-        // Get real speed
-        float real_m1 = motor1.get_speed();
-        float real_m2 = motor2.get_speed();
+        // Clamp to valid PWM range
+        if (pot_left_val > 1.0f) pot_left_val = 1.0f;
+        if (pot_left_val < -1.0f) pot_left_val = -1.0f;
+        if (pot_right_val > 1.0f) pot_right_val = 1.0f;
+        if (pot_right_val < -1.0f) pot_right_val = -1.0f;
 
-        // Decimated printing: Print once every 10 loops (500ms) to maintain 50ms PI control precision
+        // Send PWM commands to motors ([-1.0, 1.0] normalized control)
+        // Positive = forward, Negative = backward
+        motor1.set_pwm_command(pot_left_val);
+        motor2.set_pwm_command(pot_right_val);
+        
+        // Get actual wheel speeds (in m/s, with sign preserved)
+        float real_m1 = motor1.get_speed_mps();
+        float real_m2 = motor2.get_speed_mps();
+
+        // Decimated printing: Print once every 10 loops (500ms) to maintain 50ms control precision
         static int print_counter = 0;
         if (++print_counter >= 10) {
           print_counter = 0;
-          // Print telemetry data
-          // Print format: Tgt(Target Speed) | Real(Actual Speed)
-          dual_printf("\rTgt(L:%.2f R:%.2f) | Real(M1:%.2f M2:%.2f)   ", 
-                 target_m1, target_m2, real_m1, real_m2);
+          // Print telemetry data: PWM commands and actual measured speeds
+          dual_printf("\rPWM(L:%.2f R:%.2f) | Speed(M1:%.2f M2:%.2f m/s)   ", 
+                 pot_left_val, pot_right_val, real_m1, real_m2);
         }
 
         ThisThread::sleep_for(50ms);

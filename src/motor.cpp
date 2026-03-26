@@ -1,110 +1,74 @@
 #include "motor.hpp"
-#include "QEI.h"
-#include "mbed.h"
-#include <chrono>
+#include <algorithm>
 
-Motor::Motor(PinName dirPin, PinName bip, PinName pwmPin, int prd_us, PinName chA, PinName chB) noexcept
-    : duty_cycle(0), pulse_count(0), 
-      period(prd_us), dirOut(dirPin), bipolar(bip),
-      pwm(pwmPin), quad(chA, chB, NC, 256),
-      target_speed(0.0f), integral_error(0.0f), Kp(0.5f), Ki(5.0f) // <-- Initialize PID variables with conservative starting values
-{
-        pwm.period_us(prd_us);
-        pwm.write(1.0f); // The motor drive board speed is controlled by (100% - dutyCycle)
-                         // Higher the PWM write value, lower the actual speed
-        pulse_sampler.attach(callback(this, &Motor::calc_speed),
-        std::chrono::microseconds(TICKER_PERIOD_US));
-        bipolar = 0;
-        dirOut = 0;
+Motor::Motor(PinName dir_pin, PinName bip_pin, PinName pwm_pin,
+             int period_us, PinName enc_cha, PinName enc_chb,
+             int fwd_dir, int bwd_dir) noexcept
+    : dir_pin_(dir_pin),
+      bipolar_pin_(bip_pin),
+      pwm_(pwm_pin),
+      encoder_(enc_cha, enc_chb, NC, ENCODER_PPR),
+      previous_pulses_(0),
+      current_speed_mps_(0.0f),
+      forward_dir_(fwd_dir & 0x01),
+      backward_dir_(bwd_dir & 0x01) {
+  // Initialize PWM
+  pwm_.period_us(period_us);
+  pwm_.write(1.0f);  // Start with motor disabled (inverted logic)
+
+  // Initialize GPIO
+  bipolar_pin_ = 0;
+  dir_pin_ = 0;
+
+  // Initialize encoder
+  encoder_.reset();
 }
 
-void Motor::calc_speed(void) noexcept {
-  // Calculate current real speed
-  int current_pulses = quad.getPulses();
-  int dPulses = current_pulses - pulse_count;
-  
-  // Calculate sampling time dt in seconds
-  const float dt = static_cast<float>(TICKER_PERIOD_US) * 1e-6f;
-  const float pulses_per_second = static_cast<float>(dPulses) / dt;
-  
-  current_speed = (pulses_per_second / 256.0f) * 3.1415f * 2.0f * WHEEL_RAD;
-  pulse_count = current_pulses;
+void Motor::update_speed(float dt) noexcept {
+  if (dt <= 0.0f) return;  // Safety check: skip invalid time deltas
 
-  // Use absolute speed for the PI controller (assuming unidirectional cruise control)
-  float abs_current_speed = current_speed < 0 ? -current_speed : current_speed;
+  // Read encoder position
+  int current_pulses = encoder_.getPulses();
+  int delta_pulses = current_pulses - previous_pulses_;
+  previous_pulses_ = current_pulses;
 
-  // Core PI Control Logic
-  
-  // Calculate error: Target speed minus actual speed
-  float error = target_speed - abs_current_speed;
+  // Convert pulses to linear velocity
+  // Linear distance per pulse: (2π × R) / PPR
+  // Velocity = distance / time
+  const float meter_per_pulse = (2.0f * 3.14159265359f * WHEEL_RADIUS) / static_cast<float>(ENCODER_PPR);
+  current_speed_mps_ = (static_cast<float>(delta_pulses) * meter_per_pulse) / dt;
 
-  // Accumulate error (Integral term: overcomes constant friction like holding the wheel or climbing a ramp)
-  integral_error += error * dt;
+  // Speed sign is preserved: positive = forward, negative = backward
+}
 
-  // [CRITICAL SAFETY PATCH]: Anti-windup (Integral limiting)
-  // Prevents the integral term from growing infinitely when the motor is stalled or held by hand.
-  float max_integral = 1.0f / Ki; 
-  if (integral_error > max_integral) integral_error = max_integral;
-  if (integral_error < -max_integral) integral_error = -max_integral;
+void Motor::set_pwm_command(float u) noexcept {
+  // Clamp input to [-1.0, 1.0]
+  u = std::max(-1.0f, std::min(1.0f, u));
 
-  // Calculate the control output (Required power from 0.0 to 1.0)
-  float control_output = (Kp * error) + (Ki * integral_error);
-
-  // Clamp the output to ensure it stays strictly within 0.0 (0%) and 1.0 (100%)
-  if (control_output > 1.0f) control_output = 1.0f;
-  if (control_output < 0.0f) control_output = 0.0f;
-
-  // If the target speed is roughly 0, force cut the power and clear the integral to prevent stationary jitter
-  if (target_speed <= 0.01f) {
-      control_output = 0.0f;
-      integral_error = 0.0f;
+  // Determine direction and magnitude
+  if (u >= 0.0f) {
+    // Forward motion - use forward_dir_ configured at construction
+    set_dir(forward_dir_);
+    // Hardware has inverted logic: write (1.0 - u) for u% duty cycle
+    pwm_.write(1.0f - u);
+  } else {
+    // Reverse motion (u < 0) - use backward_dir_ configured at construction
+    set_dir(backward_dir_);
+    // For negative u, take absolute value and apply inverted logic
+    pwm_.write(1.0f - (-u));
   }
-
-  // Drive the motor (Accounting for inverted hardware logic)
-  // When control_output is 1.0 (full load), we write 0.0 to the PWM
-  // When control_output is 0.0 (empty), we write 1.0 to the PWM
-  pwm.write(1.0f - control_output); 
 }
 
-void Motor::stop() noexcept {
-  set_speed(0.0f);
-  integral_error = 0.0f; // Clear integral error on stop to prevent sudden jumps on the next start
-  return;
+void Motor::set_dir(int direction) noexcept {
+  dir_pin_ = (direction & 0x01);
 }
 
-void Motor::suspend() noexcept {
-  pwm.suspend();
-  return;
+int Motor::get_dir() const noexcept {
+  // Using const_cast to force the removal of missing const restrictions in the mbed library
+  return static_cast<int>(const_cast<mbed::DigitalOut&>(dir_pin_).read());
 }
 
-void Motor::resume() noexcept {
-  pwm.resume();
-  return;
-}
-
-void Motor::set_dir(int newD) noexcept {
-  dirOut = newD & 0x01;
-  return;
-}
-
-float Motor::read_pwm() noexcept {
-  return pwm.read();
-}
-
-int Motor::get_dir(void) const noexcept {
-  return const_cast<DigitalOut &>(dirOut).read();
-}
-
-void Motor::set_speed(float speed) noexcept {
-  // The input 'speed' is no longer a 0~1 duty cycle, but the target physical speed in m/s
-  target_speed = speed; 
-}
-
-float Motor::get_speed(void) const noexcept { return current_speed; }
-
-void Motor::toggle_dir(void) {
-  int dir = (int)dirOut.read();
-  dir ^= 1U;
-  dirOut.write(dir);
-  return;
+void Motor::toggle_dir() noexcept {
+  int current = get_dir();
+  set_dir(current ^ 1);
 }
