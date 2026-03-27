@@ -27,7 +27,6 @@ AnalogIn potL(POT_LIN);
 AnalogIn potR(POT_RIN);
 
 InterruptIn jsfire(JS_FIRE);
-InterruptIn js_up(JS_UP);
 
 // Set the motor PWM period to 50us (= 20 kHz)
 const int MTR_PRD_US = 50;
@@ -58,9 +57,7 @@ BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base);
 
 // --- ISR Communication & Debounce Flags ---
 volatile bool task_switch_req = false;
-volatile bool race_start_req = false;
 volatile uint64_t last_fire_time = 0;
-volatile uint64_t last_up_time = 0;
 
 // --- Race Global State ---
 float last_line_pos = 0.0f; // Globalized to allow reset on each race start
@@ -117,16 +114,6 @@ void isr_toggle_state(void) {
     }
 }
 
-// Start Race Interrupt (Minimalist & Debounced)
-void isr_start_race(void) {
-    uint64_t now = duration_cast<milliseconds>(rtos::Kernel::Clock::now().time_since_epoch()).count();
-    
-    if (now - last_up_time > 150) { // 150ms software debounce
-        race_start_req = true;
-        last_up_time = now;
-    }
-}
-
 void toggle_dir(void) {
   motor1.toggle_dir();
   motor2.toggle_dir();
@@ -152,7 +139,6 @@ int main() {
 
   // Set up interrupts
   jsfire.rise(&isr_toggle_state);
-  js_up.rise(&isr_start_race); // Bind JS_UP to start race
   
   // Declare and start Timer outside the main loop
   static Timer loop_timer;
@@ -164,28 +150,32 @@ int main() {
         task_switch_req = false; // Clear flag
         printed = false;
         
-        // Clear all control history
-        m1_pid.reset();
-        m2_pid.reset();
-        line_pid.reset();
-        
-        // Reset race state
-        race_running = false;
-        last_line_pos = 0.0f; 
-
-        // State machine transition
-        if (task == IDLE) { task = TASK1; } 
-        else if (task == TASK1) { task = RACE; } 
-        else { task = IDLE; }
-    }
-
-    if (race_start_req) {
-        race_start_req = false; // Clear flag
-        if (task == RACE && !race_running) {
+        // Single Button State Machine logic
+        if (task == IDLE) {
+            // State 1: IDLE -> TASK 1 (Speed tuning)
+            m1_pid.reset(); m2_pid.reset();
+            task = TASK1;
+        } 
+        else if (task == TASK1) {
+            // State 2: TASK 1 -> RACE READY (Prepare for start)
+            m1_pid.reset(); m2_pid.reset(); line_pid.reset();
+            race_running = false;
+            last_line_pos = 0.0f; 
+            task = RACE;
+        } 
+        else if (task == RACE && !race_running) {
+            // State 3: RACE READY -> RACE RUN (Full speed start!)
             race_running = true;
-            line_pid.reset();     // Clear integral before launch
-            last_line_pos = 0.0f; // Reset position history for a clean start
+            line_pid.reset();     // Clear integral at launch to prevent residual error
+            last_line_pos = 0.0f; 
             dual_printf("\r\n\n[>>> RACE STARTED <<<] Target Speed: %.2f m/s\n", race_v_base);
+            printed = true;       // Prevent printing the READY menu immediately
+        } 
+        else if (task == RACE && race_running) {
+            // State 4: RACE RUN -> IDLE (Emergency stop, return to start)
+            m1_pid.reset(); m2_pid.reset(); line_pid.reset();
+            race_running = false;
+            task = IDLE;
         }
     }
 
@@ -260,7 +250,7 @@ int main() {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
           dual_printf("Speed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
-          dual_printf("Push Joystick UP to START.\n");
+          dual_printf("Push JS_FIRE (Center) to START.\n");
           printed = true;
         }
         
@@ -281,7 +271,7 @@ int main() {
             static int p_cnt = 0;
             if (++p_cnt >= 20) { // Print status every 1 second
                 p_cnt = 0;
-                dual_printf("\r[READY] Waiting for JS_UP... Set Speed: %.2f m/s   ", race_v_base);
+                dual_printf("\r[READY] Waiting for JS_FIRE... Set Speed: %.2f m/s   ", race_v_base);
             }
             ThisThread::sleep_for(50ms);
             break; // Skip control logic until race starts
