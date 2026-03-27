@@ -11,11 +11,9 @@ BUILD/
 # ============================
 # 2. Ignore large library directories (keep .lib files)
 # ============================
-# General rule: Mbed automatically downloads these folders based on .lib files
 mbed-os/
 C12832/
 Nucleo_F401RE_DS271_Battery_Monitor/
-# Ignore QEI folder if generated
 QEI/
 
 # ============================
@@ -27,34 +25,30 @@ mbed_settings.py
 .python-version
 tags
 .hg/
-
-<<<<<<< HEAD
-# ============================
-# 4. Ignore Python cache files
-# ============================
 __pycache__/
 *.pyc
 
 # ============================
-# 5. Ignore documentation and generated files
+# 4. Ignore documentation and generated files
 # ============================
 GettingStarted.html
 mbed_config.h
-=======
 22space.sh
 .clang-format
 22space.py
 DONTFORGETTOPULL
-
-
 /mbed-venv/
 
+# ============================
+# 5. Global Ignore with Whitelist
+# ============================
 /*
 
+# -- THE WHITELIST (Only these will be tracked by Git) --
 !/src/
 !/include/
+!/doc/
 !/.gitignore
 !/readme.txt
 !/main.cpp
 !/pins.hpp
->>>>>>> 7f25f4203f2530ee6d2da7a9d561b000dc1f4242
