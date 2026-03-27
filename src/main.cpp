@@ -1,9 +1,9 @@
 #include "mbed.h"
 #include "motor.hpp"
 #include "pins.hpp"
-#include "bluetooth.hpp" 
 #include "lsens.hpp"
 #include "pid_controller.hpp"
+#include <cmath>
 // #include "printy.hpp"
 // #include "C12832.h"
 #include <string.h>
@@ -37,10 +37,6 @@ const int MTR_PRD_US = 50;
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA, M1_FWD, M1_BACK);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHB, M2_CHA, M2_FWD, M2_BACK);
 
-// PID Controllers for speed regulation
-PIDController m1_pid(0.6f, 5.0f, 0.0f, -1.0f, 1.0f);
-PIDController m2_pid(0.6f, 5.0f, 0.0f, -1.0f, 1.0f);
-
 BufferedSerial pc(USBTX, USBRX, 115200);
 BufferedSerial bt(BT_TX, BT_RX, 9600);
 DigitalOut status_led(BT_STATUS_LED); 
@@ -48,7 +44,14 @@ DigitalOut status_led(BT_STATUS_LED);
 // Line Sensor Instantiation
 lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
-bool printed = false;
+// Global Variables Correction
+volatile bool printed = false;    // Add volatile to prevent state desynchronization caused by compiler optimization
+const float MAX_SPEED = 1.2f;     // Maximum speed based on real physical limits to prevent severe PID over-saturation
+
+// Ensure PID instances are declared before the interrupt function so they can be called within it
+PIDController m1_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
+PIDController m2_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
+
 // int lcd_counter = 0;
 bool last_led_state = false;
 
@@ -89,44 +92,54 @@ void dual_printf(const char* format, ...) {
 } 
 
 /**
- * Bluetooth command parser (non-blocking)
- * Supported format: "P:0.8", "I:4.2", "D:0.05"
- * Example: Send "P:0.8\n" via mobile app or serial tool to adjust Kp value
+ * Unified BLE reception layer (non-blocking)
+ * Solves data loss issues caused by dual-parser serial port preemption
  */
-void handle_ble_tuning() {
-    static char rx_buffer[32];
+void process_ble() {
+    static char rx_buffer[64];
     static int rx_idx = 0;
-
-    // Check if Bluetooth has data to read (non-blocking)
+    
     while (bt.readable()) {
         char c;
         bt.read(&c, 1);
-
-        // If carriage return or line feed is received, start parsing
+        
+        // If carriage return or line feed is received, it means a message is finished, start parsing
         if (c == '\n' || c == '\r') {
             if (rx_idx > 0) {
-                rx_buffer[rx_idx] = '\0';
+                rx_buffer[rx_idx] = '\0'; // Add null terminator
                 
-                // Command parsing logic (first character check)
-                float val = atof(&rx_buffer[2]); // Skip "P:" prefix
-                
-                if (rx_buffer[0] == 'P' || rx_buffer[0] == 'p') {
-                    m1_pid.set_kp(val); 
-                    m2_pid.set_kp(val);
-                    dual_printf(">> PID Update | New KP: %.3f\n", val);
-                } else if (rx_buffer[0] == 'I' || rx_buffer[0] == 'i') {
-                    m1_pid.set_ki(val); 
-                    m2_pid.set_ki(val);
-                    dual_printf(">> PID Update | New KI: %.3f\n", val);
-                } else if (rx_buffer[0] == 'D' || rx_buffer[0] == 'd') {
-                    m1_pid.set_kd(val); 
-                    m2_pid.set_kd(val);
-                    dual_printf(">> PID Update | New KD: %.3f\n", val);
+                // 1. Parse PID tuning commands (format P:0.8)
+                if (rx_buffer[0] == 'P' || rx_buffer[0] == 'I' || rx_buffer[0] == 'D') {
+                    if (rx_buffer[1] == ':') {
+                        float val = atof(&rx_buffer[2]);
+                        // Validity check: not NaN and within reasonable range
+                        if (std::isfinite(val) && val >= 0.0f && val < 50.0f) {
+                            if (rx_buffer[0] == 'P') { 
+                                m1_pid.set_kp(val); m2_pid.set_kp(val); 
+                                dual_printf("\r\n[BLE] KP Update: %.2f\n", val);
+                            } else if (rx_buffer[0] == 'I') { 
+                                m1_pid.set_ki(val); m2_pid.set_ki(val); 
+                                dual_printf("\r\n[BLE] KI Update: %.2f\n", val);
+                            } else if (rx_buffer[0] == 'D') { 
+                                m1_pid.set_kd(val); m2_pid.set_kd(val); 
+                                dual_printf("\r\n[BLE] KD Update: %.2f\n", val);
+                            }
+                        } else {
+                            dual_printf("\r\n[BLE] Error: Invalid PID value!\n");
+                        }
+                    }
+                } 
+                // 2. Parse LED control commands (format LED:1)
+                else if (strncmp(rx_buffer, "LED:", 4) == 0) {
+                    int led_state = atoi(&rx_buffer[4]);
+                    status_led = (led_state > 0) ? 1 : 0;
+                    dual_printf("\r\n[BLE] LED Update: %d\n", status_led.read());
                 }
-                rx_idx = 0; // Clear buffer for next reception
+                
+                rx_idx = 0; // Parsing complete, clear index to prepare for the next message
             }
         } else if (rx_idx < sizeof(rx_buffer) - 1) {
-            rx_buffer[rx_idx++] = c;
+            rx_buffer[rx_idx++] = c; // Carriage return not received, continue filling the array
         }
     }
 }
@@ -137,21 +150,21 @@ void setup_bluetooth_name() {
     ThisThread::sleep_for(500ms);
 }
 
+// --- Task Switching Interrupt Function Correction ---
 void toggle_state(void) {
-  printed = false;
-  switch (task) {
-    case IDLE:
-      task = TASK1;
-    break;
+    printed = false;
+    
+    // [Fix 2.2] Force clear integral each time a task is switched to prevent the motor from running wildly due to leftover integral terms from the previous run
+    m1_pid.reset();
+    m2_pid.reset();
 
-    case TASK1:
-      task = TASK3;
-    break;
-
-    case TASK3:
-      task = IDLE;
-    break;
-  }
+    if (task == IDLE) {
+        task = TASK1;
+    } else if (task == TASK1) {
+        task = TASK3;
+    } else {
+        task = IDLE;
+    }
 }
 
 void toggle_dir(void) {
@@ -181,20 +194,24 @@ int main() {
   // Set up interrupts
   jsfire.rise(&toggle_state);
   
-  while(1) {
+  // [Fix 1.2] Declare and start Timer outside the main loop
+  static Timer loop_timer;
+  loop_timer.start();
 
-    handle_ble_task(bt, status_led, true);
-    handle_ble_tuning();  // Handle Bluetooth PID tuning commands (check every cycle)
+  while(1) {
+    // [Fix 1.1] Call the unified Bluetooth parser once per loop
+    process_ble();
 
     switch (task) {
       case IDLE:
         if (!printed) {
-          dual_printf("\r\n\nIDLE: group11\n");
-          motor1.set_pwm_command(0.0f);
-          motor2.set_pwm_command(0.0f);
+          dual_printf("\r\n\n=== System IDLE ===\n");
           printed = true;
           last_led_state = !status_led; 
         }
+        
+        motor1.set_pwm_command(0.0f);
+        motor2.set_pwm_command(0.0f);
         
         // Update display only when hardware state changes
         if (last_led_state != status_led) {
@@ -207,50 +224,49 @@ int main() {
 
       case TASK1: {
         if (!printed) {
-          dual_printf("\r\n\nTask 1: PI Speed Control Demo (Tunable via BLE)\n");
-          dual_printf("Send: P:0.8 or I:5.0 or D:0.05 to adjust PID gains\n");
+          dual_printf("\r\n\nTask 1: True-DT PID Speed Control\n");
           printed = true;
         }
         
-        // Fixed control cycle time
-        const float DT = 0.050f;  // 50ms
+        // [Fix 1.2] Calculate the real dt for this round (including printing and execution time)
+        float actual_dt = std::chrono::duration<float>(loop_timer.elapsed_time()).count();
+        loop_timer.reset(); 
         
-        // Update motor speed readings from encoders
-        motor1.update_speed(DT);
-        motor2.update_speed(DT);
+        // Protection: If entering the loop for the first time or stuttering for too long, force to ideal value to prevent integral explosion
+        if (actual_dt > 0.1f || actual_dt <= 0.0f) {
+            actual_dt = 0.05f; 
+        }
         
-        // Read potentiometers to set target speeds
-        // Potentiometer range: [0.0, 1.0] → remap to speed target [0, 4.5 m/s]
-        const float MAX_SPEED = 4.5f;
-        float pot_left_val = potL.read() * 2.0f;
-        if (pot_left_val > 1.0f) pot_left_val = 1.0f;
-        float pot_right_val = potR.read();
+        // 1. SENSE: Pass in the real dt to calculate speed
+        motor1.update_speed(actual_dt);
+        motor2.update_speed(actual_dt);
         
-        // Map to target speeds
-        float target_v1 = pot_left_val * MAX_SPEED;
-        float target_v2 = pot_right_val * MAX_SPEED;
+        // 2. PLAN: Handle input targets
+        float pot_left = potL.read() * 2.0f;
+        if (pot_left > 1.0f) pot_left = 1.0f; 
+        float pot_right = potR.read();
         
-        // Get current speeds
-        float actual_v1 = motor1.get_speed_mps();
-        float actual_v2 = motor2.get_speed_mps();
+        float target_v1 = pot_left * MAX_SPEED;
+        float target_v2 = pot_right * MAX_SPEED;
         
-        // PI control: Compute PWM commands based on speed error
-        float u1 = m1_pid.update(target_v1, actual_v1, DT);
-        float u2 = m2_pid.update(target_v2, actual_v2, DT);
+        // 3. RUN PID: Pass in the real dt
+        float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);
+        float u2 = m2_pid.update(target_v2, motor2.get_speed_mps(), actual_dt);
         
-        // Send PWM commands to motors
+        // Stop de-jitter logic
+        if (target_v1 < 0.05f) { u1 = 0.0f; m1_pid.reset(); }
+        if (target_v2 < 0.05f) { u2 = 0.0f; m2_pid.reset(); }
+        
+        // 4. ACT
         motor1.set_pwm_command(u1);
         motor2.set_pwm_command(u2);
 
-        // Decimated printing: Print once every 10 loops (500ms) to maintain 50ms control precision
-        static int print_cnt = 0;
-        if (++print_cnt >= 10) {
-          print_cnt = 0;
-          // Print telemetry: target speed, actual speed, PID gains, and PWM output
-          dual_printf("\rTgt(%.2f,%.2f) Actual(%.2f,%.2f) PID: P%.2f I%.2f | PWM(%.2f,%.2f)", 
-                 target_v1, target_v2, actual_v1, actual_v2,
-                 m1_pid.get_kp(), m1_pid.get_ki(),
-                 u1, u2);
+        // 5. TELEMETRY
+        static int p_cnt = 0;
+        if (++p_cnt >= 10) {
+            p_cnt = 0;
+            dual_printf("\r[DT:%.3fs] Tgt:%.2f %.2f | Real:%.2f %.2f | PWM:%.2f %.2f   ", 
+                   actual_dt, target_v1, target_v2, motor1.get_speed_mps(), motor2.get_speed_mps(), u1, u2);
         }
 
         ThisThread::sleep_for(50ms);
@@ -272,7 +288,6 @@ int main() {
       default:
       break;
     }
-    fflush(NULL);
   }
   return 0;
 }
