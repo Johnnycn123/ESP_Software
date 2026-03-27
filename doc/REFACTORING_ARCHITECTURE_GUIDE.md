@@ -58,6 +58,15 @@ Benefits:
 | **Control Policy** | Hardcoded PI (Kp, Ki) | User provides control loop in main.cpp |
 | **Timing** | Motor controls update frequency | External loop controls via dt parameter |
 
+--------------------------------------------------------------------------------
+TUNING NOTE
+-----------
+Parameter tuning (inner motor PID, outer line PID, and race velocity) was moved
+to `doc/TUNING_GUIDE.md`. Use that file for step-by-step tuning procedures,
+BLE examples, and recommended starting values.
+
+================================================================================
+
 ================================================================================
 # API Breakdown
 

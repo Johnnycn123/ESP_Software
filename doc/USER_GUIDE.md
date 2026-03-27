@@ -28,7 +28,7 @@ The main loop runs as a high-level task scheduler. Time-critical functions (like
 
 ---
 
-## 4. Operational Modes (Tasks)
+### 4. Operational Modes (Tasks)
 Press the **FIRE button** on the joystick to cycle through the system states.
 
 ### 4.1 IDLE Mode (Default)
@@ -39,36 +39,42 @@ Press the **FIRE button** on the joystick to cycle through the system states.
 ### 4.2 TASK 1: PID Speed Control
 - **Logic**: Implements a "True-DT" PID control loop.
 - **Inputs**: 
-    - Left Potentiometer sets Motor 1 target speed.
-    - Right Potentiometer sets Motor 2 target speed.
+        - Left Potentiometer sets Motor 1 target speed.
+        - Right Potentiometer sets Motor 2 target speed.
 - **Scaling**: Target speed is scaled to the physical limit defined as `MAX_SPEED` (1.2 m/s).
 - **Telemetry**: Real-time output of Target vs. Actual speed, PWM commands, and measured loop timing (dt).
 
-### 4.3 TASK 3: Sensor Calibration
-- **Logic**: Reads raw values from all 6 line sensors simultaneously.
-- **Purpose**: Used for manual calibration and testing of sensor thresholds.
+### 4.3 RACE Mode: Ready → Start → Track
+- **Logic**: Two-stage state machine: READY menu (standby) and RUN (line-following tracking).
+- **How to start**: Enter `RACE` mode by cycling states (FIRE button). When in `RACE` mode, push the joystick UP (`js_up`) to START.
+- **Race flow**:
+    1. READY: vehicle is stationary; `race_v_base` can be adjusted and the system waits for `js_up`.
+    2. RUN: after `js_up`, the outer loop (line PID) computes a steering correction and inner speed PID tracks target wheel speeds.
+- **Telemetry**: RACE mode prints `Pos`, `Correction` (steer output), and wheel speeds. Example:
+
+```
+[RUN] Pos:0.12 Correction:0.08 | V(0.50, 0.49) | S6:0.12
+```
+
+**Notes**:
+- Adjust `race_v_base` via BLE (`RV:x.x`) while in READY mode.
+- `last_line_pos` is reset when the race starts to avoid stale direction memory.
+- Sensor calibration and detailed tuning steps are in `doc/TUNING_GUIDE.md`.
 
 ---
 
-## 5. Bluetooth Remote Tuning Guide
-The system supports real-time tuning of control parameters without needing to recompile or restart the robot.
+## 5. Bluetooth Tuning & Commands
+For full step-by-step tuning procedures and troubleshooting, see `doc/TUNING_GUIDE.md`.
 
-### 5.1 Connection Settings
-- **Bluetooth Name**: `Group11`
-- **Baud Rate**: 9600 bps
-- **Format**: Text commands ending with `\n` or `\r`.
+Quick BLE command summary (for quick adjustments):
 
-### 5.2 Tuning Commands (Case-Insensitive)
-The parser uses a 2-character prefix to route commands:
+- `IP:x.x` -> set inner-loop Kp (both motors)
+- `II:x.x` -> set inner-loop Ki
+- `ID:x.x` -> set inner-loop Kd
+- `OP:x.x` -> set outer-loop (line) Kp
+- `RV:x.x` -> set race base velocity (m/s)
 
-| Command | Function | Range |
-|---------|----------|-------|
-| `IP:[val]` | Set **Inner Loop Kp** (Proportional) | 0.0 - 50.0 |
-| `II:[val]` | Set **Inner Loop Ki** (Integral) | 0.0 - 50.0 |
-| `ID:[val]` | Set **Inner Loop Kd** (Derivative) | 0.0 - 50.0 |
-| `OP:[val]` | Set **Outer Loop Kp** (Reserved) | - |
-
-**Example**: Sending `IP:0.85` will update both motor controllers to use a Proportional gain of 0.85.
+All BLE commands require a final `\n` or `\r`. Use the BLE terminal app connected to `Group11` at 9600 bps.
 
 ---
 

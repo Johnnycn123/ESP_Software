@@ -11,25 +11,23 @@
 #include <stdlib.h>
 #include <cstdarg>
 #include <rtos.h>
+#include <chrono>
+
+using namespace std::chrono;
 
 #define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
 volatile enum {
-  IDLE, TASK1, TASK3
+  IDLE, TASK1, RACE
 } task;
-
-/*Printy printy;*/
 
 // Hardware object definitions
 DigitalOut mdb_enable(MDB_ENABLE);
 AnalogIn potL(POT_LIN); 
 AnalogIn potR(POT_RIN);
 
-/* LCD Initialization
-C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]); */
 InterruptIn jsfire(JS_FIRE);
-/* InterruptIn js_up(JS_UP);
-DigitalOut board_led(LED1); */
+InterruptIn js_up(JS_UP);
 
 // Set the motor PWM period to 50us (= 20 kHz)
 const int MTR_PRD_US = 50;
@@ -45,15 +43,27 @@ DigitalOut status_led(BT_STATUS_LED);
 lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
 // Global Variables
-volatile bool printed = false; // Add volatile to prevent state desynchronization
-const float MAX_SPEED = 1.2f; // Maximum real speed, change if needed!!!
+volatile bool printed = false;
+volatile bool race_running = false; // Is race in progress?
+float race_v_base = 0.5f;           // Default race starting speed (0.5 m/s)
+const float MAX_SPEED = 1.2f;       // Maximum real speed limit
 
-// PID instances declaration with initial gains (tuning can be done via BLE)
+// PID instances declaration with initial gains
 PIDController m1_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
 PIDController m2_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
+PIDController line_pid(1.5f, 0.1f, 0.05f, -0.8f, 0.8f); // New Outer PID
 
 // Instantiate the Bluetooth command parser with dependency injection
-BleParser ble_parser(bt, m1_pid, m2_pid);
+BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base);
+
+// --- ISR Communication & Debounce Flags ---
+volatile bool task_switch_req = false;
+volatile bool race_start_req = false;
+volatile uint64_t last_fire_time = 0;
+volatile uint64_t last_up_time = 0;
+
+// --- Race Global State ---
+float last_line_pos = 0.0f; // Globalized to allow reset on each race start
 
 // Mutex to protect serial write operations
 static Mutex serial_mutex;
@@ -96,21 +106,24 @@ void setup_bluetooth_name() {
     ThisThread::sleep_for(500ms);
 }
 
-// Task Switching Interrupt Function
-void toggle_state(void) {
-    printed = false;
+// Task Switching Interrupt (Minimalist & Debounced)
+void isr_toggle_state(void) {
+    // Use modern C++ chrono to get millisecond timestamp from epoch
+    uint64_t now = duration_cast<milliseconds>(rtos::Kernel::Clock::now().time_since_epoch()).count();
     
-    // Force clear integral each time a task is switched 
-    // prevent motor running wildly due to leftover integral terms from the previous run
-    m1_pid.reset();
-    m2_pid.reset();
+    if (now - last_fire_time > 150) { // 150ms software debounce
+        task_switch_req = true;
+        last_fire_time = now;
+    }
+}
 
-    if (task == IDLE) {
-        task = TASK1;
-    } else if (task == TASK1) {
-        task = TASK3;
-    } else {
-        task = IDLE;
+// Start Race Interrupt (Minimalist & Debounced)
+void isr_start_race(void) {
+    uint64_t now = duration_cast<milliseconds>(rtos::Kernel::Clock::now().time_since_epoch()).count();
+    
+    if (now - last_up_time > 150) { // 150ms software debounce
+        race_start_req = true;
+        last_up_time = now;
     }
 }
 
@@ -121,7 +134,6 @@ void toggle_dir(void) {
 }
 
 int main() {
-  float sens_read[6] = {0}; 
   ThisThread::sleep_for(200ms);
 
   task = IDLE;
@@ -139,14 +151,45 @@ int main() {
   setup_bluetooth_name();
 
   // Set up interrupts
-  jsfire.rise(&toggle_state);
+  jsfire.rise(&isr_toggle_state);
+  js_up.rise(&isr_start_race); // Bind JS_UP to start race
   
   // Declare and start Timer outside the main loop
   static Timer loop_timer;
   loop_timer.start();
 
   while(1) {
-    // Call the modular Bluetooth command parser
+    // 1. Handle Interrupt Requests (Execute in safe context)
+    if (task_switch_req) {
+        task_switch_req = false; // Clear flag
+        printed = false;
+        
+        // Clear all control history
+        m1_pid.reset();
+        m2_pid.reset();
+        line_pid.reset();
+        
+        // Reset race state
+        race_running = false;
+        last_line_pos = 0.0f; 
+
+        // State machine transition
+        if (task == IDLE) { task = TASK1; } 
+        else if (task == TASK1) { task = RACE; } 
+        else { task = IDLE; }
+    }
+
+    if (race_start_req) {
+        race_start_req = false; // Clear flag
+        if (task == RACE && !race_running) {
+            race_running = true;
+            line_pid.reset();     // Clear integral before launch
+            last_line_pos = 0.0f; // Reset position history for a clean start
+            dual_printf("\r\n\n[>>> RACE STARTED <<<] Target Speed: %.2f m/s\n", race_v_base);
+        }
+    }
+
+    // 2. Call Bluetooth command parser
     ble_parser.process();
 
     switch (task) {
@@ -213,15 +256,89 @@ int main() {
       }
       break;
 
-      case TASK3: {
+      case RACE: {
         if (!printed) {
-          dual_printf("\r\n\nTask 3: Sensor Read\n");
+          dual_printf("\r\n\n=== RACE MODE: READY ===\n");
+          dual_printf("Speed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
+          dual_printf("Push Joystick UP to START.\n");
           printed = true;
         }
         
+        float actual_dt = std::chrono::duration<float>(loop_timer.elapsed_time()).count();
+        loop_timer.reset(); 
+        
+        // Safety protection
+        if (actual_dt > 0.1f || actual_dt <= 0.0f) actual_dt = 0.05f; 
+        
+        motor1.update_speed(actual_dt);
+        motor2.update_speed(actual_dt);
+        
+        // Phase A: READY (Standby Menu)
+        if (!race_running) {
+            motor1.set_pwm_command(0.0f);
+            motor2.set_pwm_command(0.0f);
+            
+            static int p_cnt = 0;
+            if (++p_cnt >= 20) { // Print status every 1 second
+                p_cnt = 0;
+                dual_printf("\r[READY] Waiting for JS_UP... Set Speed: %.2f m/s   ", race_v_base);
+            }
+            ThisThread::sleep_for(50ms);
+            break; // Skip control logic until race starts
+        }
+
+        // Phase B: RUN (Tracking Logic)
+        float sens_read[6] = {0};
         lsensor.read_all(sens_read, 0); 
-        dual_printf("\rSensors: %.2f, %.2f, %.2f, %.2f, %.2f, %.2f", sens_read[0], sens_read[1], sens_read[2], sens_read[3], sens_read[4], sens_read[5]);
-        ThisThread::sleep_for(500ms);
+        
+        // Line detection: Weighted sum for line position (range approx -2.0 to 2.0)
+        float sum = sens_read[0] + sens_read[1] + sens_read[2] + sens_read[3] + sens_read[4];
+        float line_pos = 0.0f;
+        
+        if (sum > 0.05f) {
+            line_pos = (sens_read[0]*(-2.0f) + sens_read[1]*(-1.0f) + sens_read[2]*(0.0f) + 
+                        sens_read[3]*(1.0f)  + sens_read[4]*(2.0f)) / sum;
+        } else {
+            // Line-loss protection: Use the last known position
+            line_pos = last_line_pos; 
+        }
+
+        // Reset outer integral when crossing the line center to avoid tail wagging
+        if ((last_line_pos < 0.0f && line_pos >= 0.0f) || (last_line_pos > 0.0f && line_pos <= 0.0f)) {
+            line_pid.reset(); 
+        }
+        last_line_pos = line_pos;
+
+        // Steering correction calculation
+        float steer_correction = line_pid.update(0.0f, line_pos, actual_dt);
+        
+        // Kinematic solution for differential drive
+        // Target: Left wheel (v1) = Base - Correction, Right wheel (v2) = Base + Correction
+        float target_v1 = race_v_base - steer_correction; // Left
+        float target_v2 = race_v_base + steer_correction; // Right
+        
+        // Physical limits
+        if (target_v1 < 0.0f) target_v1 = 0.0f;
+        if (target_v1 > MAX_SPEED) target_v1 = MAX_SPEED;
+        if (target_v2 < 0.0f) target_v2 = 0.0f;
+        if (target_v2 > MAX_SPEED) target_v2 = MAX_SPEED;
+
+        // Inner loop: Speed tracking
+        float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);
+        float u2 = m2_pid.update(target_v2, motor2.get_speed_mps(), actual_dt);
+        
+        motor1.set_pwm_command(u1);
+        motor2.set_pwm_command(u2);
+
+        // Telemetry
+        static int p_cnt = 0;
+        if (++p_cnt >= 10) {
+            p_cnt = 0;
+            dual_printf("\r[RUN] Pos:%.2f Correction:%.2f | V(%.2f, %.2f) | S6:%.2f   ", 
+                   line_pos, steer_correction, motor1.get_speed_mps(), motor2.get_speed_mps(), sens_read[5]);
+        }
+
+        ThisThread::sleep_for(50ms);
       }
       break;
 
