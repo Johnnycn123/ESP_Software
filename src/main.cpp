@@ -3,9 +3,10 @@
 #include "pins.hpp"
 #include "lsens.hpp"
 #include "pid_controller.hpp"
+#include "ble_parser.hpp"
+/* #include "printy.hpp"
+#include "C12832.h" */
 #include <cmath>
-// #include "printy.hpp"
-// #include "C12832.h"
 #include <string.h>
 #include <stdlib.h>
 #include <cstdarg>
@@ -17,21 +18,20 @@ volatile enum {
   IDLE, TASK1, TASK3
 } task;
 
-// Printy printy;
+/*Printy printy;*/
 
 // Hardware object definitions
 DigitalOut mdb_enable(MDB_ENABLE);
 AnalogIn potL(POT_LIN); 
 AnalogIn potR(POT_RIN);
 
-// LCD Initialization
-// C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]);
-
+/* LCD Initialization
+C12832 lcd(LCD_PINS[0], LCD_PINS[1], LCD_PINS[2], LCD_PINS[3], LCD_PINS[4]); */
 InterruptIn jsfire(JS_FIRE);
-//InterruptIn js_up(JS_UP);
-DigitalOut board_led(LED1);
+/* InterruptIn js_up(JS_UP);
+DigitalOut board_led(LED1); */
 
-// Set the motor PWM period to 50us (20 kHz)
+// Set the motor PWM period to 50us (= 20 kHz)
 const int MTR_PRD_US = 50;
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA, M1_FWD, M1_BACK);
@@ -44,16 +44,16 @@ DigitalOut status_led(BT_STATUS_LED);
 // Line Sensor Instantiation
 lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 
-// Global Variables Correction
-volatile bool printed = false;    // Add volatile to prevent state desynchronization caused by compiler optimization
-const float MAX_SPEED = 1.2f;     // Maximum speed based on real physical limits to prevent severe PID over-saturation
+// Global Variables
+volatile bool printed = false; // Add volatile to prevent state desynchronization
+const float MAX_SPEED = 1.2f; // Maximum real speed, change if needed!!!
 
-// Ensure PID instances are declared before the interrupt function so they can be called within it
+// PID instances declaration with initial gains (tuning can be done via BLE)
 PIDController m1_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
 PIDController m2_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
 
-// int lcd_counter = 0;
-bool last_led_state = false;
+// Instantiate the Bluetooth command parser with dependency injection
+BleParser ble_parser(bt, m1_pid, m2_pid);
 
 // Mutex to protect serial write operations
 static Mutex serial_mutex;
@@ -91,70 +91,17 @@ void dual_printf(const char* format, ...) {
     serial_mutex.unlock();
 } 
 
-/**
- * Unified BLE reception layer (non-blocking)
- * Solves data loss issues caused by dual-parser serial port preemption
- */
-void process_ble() {
-    static char rx_buffer[64];
-    static int rx_idx = 0;
-    
-    while (bt.readable()) {
-        char c;
-        bt.read(&c, 1);
-        
-        // If carriage return or line feed is received, it means a message is finished, start parsing
-        if (c == '\n' || c == '\r') {
-            if (rx_idx > 0) {
-                rx_buffer[rx_idx] = '\0'; // Add null terminator
-                
-                // 1. Parse PID tuning commands (format P:0.8)
-                if (rx_buffer[0] == 'P' || rx_buffer[0] == 'I' || rx_buffer[0] == 'D') {
-                    if (rx_buffer[1] == ':') {
-                        float val = atof(&rx_buffer[2]);
-                        // Validity check: not NaN and within reasonable range
-                        if (std::isfinite(val) && val >= 0.0f && val < 50.0f) {
-                            if (rx_buffer[0] == 'P') { 
-                                m1_pid.set_kp(val); m2_pid.set_kp(val); 
-                                dual_printf("\r\n[BLE] KP Update: %.2f\n", val);
-                            } else if (rx_buffer[0] == 'I') { 
-                                m1_pid.set_ki(val); m2_pid.set_ki(val); 
-                                dual_printf("\r\n[BLE] KI Update: %.2f\n", val);
-                            } else if (rx_buffer[0] == 'D') { 
-                                m1_pid.set_kd(val); m2_pid.set_kd(val); 
-                                dual_printf("\r\n[BLE] KD Update: %.2f\n", val);
-                            }
-                        } else {
-                            dual_printf("\r\n[BLE] Error: Invalid PID value!\n");
-                        }
-                    }
-                } 
-                // 2. Parse LED control commands (format LED:1)
-                else if (strncmp(rx_buffer, "LED:", 4) == 0) {
-                    int led_state = atoi(&rx_buffer[4]);
-                    status_led = (led_state > 0) ? 1 : 0;
-                    dual_printf("\r\n[BLE] LED Update: %d\n", status_led.read());
-                }
-                
-                rx_idx = 0; // Parsing complete, clear index to prepare for the next message
-            }
-        } else if (rx_idx < sizeof(rx_buffer) - 1) {
-            rx_buffer[rx_idx++] = c; // Carriage return not received, continue filling the array
-        }
-    }
-}
-
-
 void setup_bluetooth_name() {
     bt.write("AT+NAMEGroup11", 14);
     ThisThread::sleep_for(500ms);
 }
 
-// --- Task Switching Interrupt Function Correction ---
+// Task Switching Interrupt Function
 void toggle_state(void) {
     printed = false;
     
-    // [Fix 2.2] Force clear integral each time a task is switched to prevent the motor from running wildly due to leftover integral terms from the previous run
+    // Force clear integral each time a task is switched 
+    // prevent motor running wildly due to leftover integral terms from the previous run
     m1_pid.reset();
     m2_pid.reset();
 
@@ -194,31 +141,24 @@ int main() {
   // Set up interrupts
   jsfire.rise(&toggle_state);
   
-  // [Fix 1.2] Declare and start Timer outside the main loop
+  // Declare and start Timer outside the main loop
   static Timer loop_timer;
   loop_timer.start();
 
   while(1) {
-    // [Fix 1.1] Call the unified Bluetooth parser once per loop
-    process_ble();
+    // Call the modular Bluetooth command parser
+    ble_parser.process();
 
     switch (task) {
       case IDLE:
         if (!printed) {
           dual_printf("\r\n\n=== System IDLE ===\n");
           printed = true;
-          last_led_state = !status_led; 
         }
         
         motor1.set_pwm_command(0.0f);
         motor2.set_pwm_command(0.0f);
         
-        // Update display only when hardware state changes
-        if (last_led_state != status_led) {
-            // INVERTED Logic: Show OFF when LED is ON (1), and ON when LED is OFF (0)
-            dual_printf("\rLED Status: %s ", (status_led ? "OFF" : "ON ")); 
-            last_led_state = status_led;
-        }
         ThisThread::sleep_for(50ms);
       break;
 
@@ -228,7 +168,7 @@ int main() {
           printed = true;
         }
         
-        // [Fix 1.2] Calculate the real dt for this round (including printing and execution time)
+        // Calculate the real dt for this round (including printing and execution time)
         float actual_dt = std::chrono::duration<float>(loop_timer.elapsed_time()).count();
         loop_timer.reset(); 
         

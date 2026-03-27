@@ -6,18 +6,20 @@ Bluetooth PID Tuning Feature - User Guide
 
 TASK1 now integrates PI speed control and real-time Bluetooth parameter tuning:
 
-✓ Set target speed via potentiometer (0～4.5 m/s)
+✓ Set target speed via potentiometer (0 ～ 1.2 m/s)
 ✓ PI controller calculates motor PWM command
-✓ Adjust Kp, Ki, Kd parameters in real-time via Bluetooth
+✓ Adjust Kp, Ki, Kd parameters in real-time via Bluetooth (using modular BleParser)
 ✓ USB and Bluetooth output telemetry data synchronously
 
 ================================================================================
 # Tuning Command Format
 
 ## Send Commands (case-insensitive)
-- `P:0.8\n`   → Set Kp = 0.8
-- `I:5.0\n`   → Set Ki = 5.0  
-- `D:0.05\n`  → Set Kd = 0.05
+The system uses a 2-character prefix for command routing:
+- `IP:0.8\n`   → Set Inner Loop Kp = 0.8
+- `II:5.0\n`   → Set Inner Loop Ki = 5.0  
+- `ID:0.05\n`  → Set Inner Loop Kd = 0.05
+- `OP:0.5\n`   → Reserved for Outer Loop tuning (Reserved for line tracking)
 
 Note: **Must end with carriage return `\n` or line feed `\r`**
 
@@ -28,14 +30,14 @@ Note: **Must end with carriage return `\n` or line feed `\r`**
 
 ## Example
 ```
->>> [Send] P:0.6\n
-<<< [Feedback] >> PID Update | New KP: 0.600
+>>> [Send] IP:0.6\n
+<<< [Feedback] [BLE] INNER Kp Update: 0.60
 
->>> [Send] I:4.5\n  
-<<< [Feedback] >> PID Update | New KI: 4.500
+>>> [Send] II:4.5\n  
+<<< [Feedback] [BLE] INNER Ki Update: 4.50
 
->>> [Send] D:0.02\n
-<<< [Feedback] >> PID Update | New KD: 0.020
+>>> [Send] ID:0.02\n
+<<< [Feedback] [BLE] INNER Kd Update: 0.02
 ```
 
 ================================================================================
@@ -44,14 +46,14 @@ Note: **Must end with carriage return `\n` or line feed `\r`**
 Output every 500ms (sampling every 10×50ms cycles):
 
 ```
-Tgt(0.45,2.25) Actual(0.42,2.18) PID: P0.60 I5.00 | PWM(0.35,0.68)
+[DT:0.050s] Tgt:0.45 0.45 | Real:0.42 0.43 | PWM:0.35 0.38
 ```
 
 Field Explanation:
-- **Tgt(v1_target, v2_target)**      - Target speed [m/s]
-- **Actual(v1_actual, v2_actual)**   - Actual speed [m/s]
-- **PID: P Kp I Ki**                 - Current PID gains
-- **PWM(u1, u2)**                    - Motor PWM command [-1.0, 1.0]
+- **[DT:0.050s]**            - Actual loop timing measured by hardware timer
+- **Tgt:v1 v2**              - Target speed [m/s]
+- **Real:v1 v2**             - Actual speed [m/s] (measured via encoders)
+- **PWM:u1 u2**              - Motor PWM command [-1.0, 1.0]
 
 ================================================================================
 # Usage Steps
@@ -62,8 +64,7 @@ Field Explanation:
 
 2. **Switch to TASK1**
    - Press the button on the robot (FIRE button)
-   - Serial output: `Task 1: PI Speed Control Demo (Tunable via BLE)`
-   - Serial output: `Send: P:0.8 or I:5.0 or D:0.05 to adjust PID gains`
+   - Serial output: `Task 1: True-DT PID Speed Control`
 
 3. **Set Target Speed**
    - Turn left potentiometer → Motor 1 target speed
@@ -72,16 +73,16 @@ Field Explanation:
 
 4. **Adjust PID Parameters**
    - Open Bluetooth Terminal app (connected to "Group11")
-   - Send `P:0.6` → Kp updates immediately
+   - Send `IP:0.6` → Kp updates immediately
    - Observe motor response (faster acceleration/better stability)
    - Fine-tune iteratively until satisfied
 
 5. **View Automatic Feedback**
    - After each parameter adjustment, console outputs:
      ```
-     >> PID Update | New KP: 0.600
+     [BLE] INNER Kp Update: 0.60
      ```
-   - Telemetry data automatically displays current parameters and speed error
+   - Telemetry data automatically displays speed error and current PWM duty.
 
 ================================================================================
 # Typical Tuning Workflow
