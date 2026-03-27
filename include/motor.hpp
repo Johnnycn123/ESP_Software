@@ -138,12 +138,12 @@ public:
   /**
    * Read current PWM duty cycle [0.0, 1.0].
    */
-  float read_pwm() const noexcept { return pwm_.read(); }
-
+  float read_pwm() const noexcept { return const_cast<PwmOut&>(pwm_).read(); }
+  
   /**
    * Get raw pulse count from encoder.
    */
-  int get_raw_pulses() const noexcept { return encoder_.getPulses(); }
+  int get_raw_pulses() const noexcept { return const_cast<QEI&>(encoder_).getPulses(); }
 };
 
 #endif // MOTOR_HPP

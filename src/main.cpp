@@ -1,6 +1,6 @@
 #include "mbed.h"
 #include "motor.hpp"
-#include "printy.hpp"
+// #include "printy.hpp"
 #include "pins.hpp"
 // #include "C12832.h"
 #include "bluetooth.hpp" 
@@ -16,7 +16,7 @@ volatile enum {
   IDLE, TASK1, TASK3
 } task;
 
-Printy printy;
+// Printy printy;
 
 // Hardware object definitions
 DigitalOut mdb_enable(MDB_ENABLE);
