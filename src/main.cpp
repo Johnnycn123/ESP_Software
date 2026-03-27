@@ -48,9 +48,9 @@ float race_v_base = 0.5f;           // Default race starting speed (0.5 m/s)
 const float MAX_SPEED = 1.2f;       // Maximum real speed limit
 
 // PID instances declaration with initial gains
-PIDController m1_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
-PIDController m2_pid(0.6f, 5.0f, 0.0f, 0.0f, 1.0f);
-PIDController line_pid(1.5f, 0.1f, 0.05f, -0.8f, 0.8f); // New Outer PID
+PIDController m1_pid(0.5f, 1.0f, 0.0f, 0.0f, 1.0f); //kp, ki, kd, out_min, out_max
+PIDController m2_pid(0.5f, 1.0f, 0.0f, 0.0f, 1.0f);
+PIDController line_pid(1.5f, 0.1f, 0.05f, -0.8f, 0.8f); // Outer PID
 
 // Instantiate the Bluetooth command parser with dependency injection
 BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base);
