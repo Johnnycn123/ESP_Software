@@ -30,7 +30,7 @@ Main Loop (50ms) - Single unified scheduler
     │   ├─ motor1.update_speed(0.050f)  → Reads encoder, computes dv/dt
     │   └─ motor2.update_speed(0.050f)
     │
-    ├─ [Control Phase] - Your PI/PD/MPC controller here
+    ├─ [Control Phase] - PI controller here
     │   ├─ error = target - motor1.get_speed_mps()
     │   ├─ u = Kp*error + Ki*integral_error  [Your algorithm]
     │   └─ motor1.set_pwm_command(u)  → Direct PWM output
@@ -43,8 +43,8 @@ Benefits:
   ✓ Speed preserves sign: Supports bidirectional & differential control
   ✓ Composable: Input → Motor → Output (pure HAL)
   ✓ Mockable: Easy to test control algorithms independently
-  ✓ Scalable: Ready for cascade control (outer PD loop + inner PI loop)
-  ✓ Flexibility: Swap PI/MPC/adaptive controllers without touching Motor
+  ✓ Scalable: Ready for cascade control (outer PID loop + inner PI loop)
+  ✓ Flexibility: Swap PI adaptive controllers without touching Motor
 ```
 
 ================================================================================
@@ -58,15 +58,6 @@ Benefits:
 | **Control Policy** | Hardcoded PI (Kp, Ki) | User provides control loop in main.cpp |
 | **Timing** | Motor controls update frequency | External loop controls via dt parameter |
 
---------------------------------------------------------------------------------
-TUNING NOTE
------------
-Parameter tuning (inner motor PID, outer line PID, and race velocity) was moved
-to `doc/TUNING_GUIDE.md`. Use that file for step-by-step tuning procedures,
-BLE examples, and recommended starting values.
-
-================================================================================
-
 ================================================================================
 # API Breakdown
 
@@ -79,7 +70,7 @@ Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US,
 
 ## Sense (Read Encoder)
 ```cpp
-// Call every control cycle (50ms in this project)
+// Call every control cycle (50ms rightnow, change if needed!!!)
 motor1.update_speed(0.050f);       // dt in seconds
 
 // Get current speed [m/s] with sign
@@ -103,7 +94,7 @@ motor1.toggle_dir();               // Toggle direction
 ```
 
 ================================================================================
-# Typical Usage Pattern (50ms Control Loop)
+# Typical Usage Pattern (for 50ms Control Loop)
 
 ```cpp
 const float DT = 0.050f;  // 50ms control cycle
@@ -113,7 +104,7 @@ while(1) {
   motor1.update_speed(DT);
   motor2.update_speed(DT);
   
-  // ===== CONTROL PHASE (Your responsibility now) =====
+  // ===== CONTROL PHASE =====
   
   // Example 1: Simple proportional control
   float v1 = motor1.get_speed_mps();

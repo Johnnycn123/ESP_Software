@@ -6,33 +6,32 @@ Purpose
 -------
 This document consolidates all parameter tuning & calibration steps for the project.
 It is the single source of truth for:
-- Motor (inner loop) PID tuning
-- Line-following (outer loop) tuning
+- Motor (inner loop) PI tuning
+- Line-following (outer loop) PID tuning
 - Race-mode velocity configuration
 - Sensor calibration and telemetry interpretation
 
-Be conservative when changing gains. Always test with the robot stationary and on
-a test bench before full-speed track runs.
+Be conservative when changing gains. Always test before full-speed track runs.
 
 Tools Required
 --------------
 - USB Serial terminal (115200) for telemetry output
 - BLE terminal app (connected to device "Group11") for live parameter updates (9600)
-- Small flat test track / bench for short runs
-- Optional: Python + pySerial script for scripted parameter sweeps
+- BLE terminal app - 'Serial Bluetooth Terminal' but maybe only for android?
+- Python + pySerial script for scripted parameter sweeps (I can't, if some of you can)
 
-Safety First
+Safety Considerations
 ------------
 - Never call blocking printing or acquire mutexes inside ISRs. All ISRs are
   debounced and only set volatile flags. All prints and state resets happen in
   the main thread.
-- Always start with conservative speeds: `race_v_base` default = 0.5 m/s.
-- Use physical limits: `MAX_SPEED` currently set to 1.2 m/s.
+- Use physical limits: `MAX_SPEED` (currently set to 1.2 m/s, based on DR1 theoretical value, change it to really physical speed)
 
 How the System Reports Values
 -----------------------------
 Telemetry samples are printed periodically by `dual_printf`:
 
+e.g.
 ```
 [DT:0.050s] Tgt:0.45 0.45 | Real:0.42 0.43 | PWM:0.35 0.38
 ```
@@ -44,15 +43,17 @@ Telemetry samples are printed periodically by `dual_printf`:
 
 Command Summary (BLE)
 ---------------------
-- `IP:x.x` -> Set inner-loop Kp (both motors)
+- `IP:x.x` -> Set inner-loop Kp
 - `II:x.x` -> Set inner-loop Ki
-- `ID:x.x` -> Set inner-loop Kd
-- `OP:x.x` -> Outer-loop (line) Kp
-- `OV:x.x` -> Outer-loop Ki (if implemented)
-- `OD:x.x` -> Outer-loop Kd (if implemented)
+- `ID:x.x` -> Set inner-loop Kd (now we only use PI, because I think thats more than enough )
+(P, I, D values all apply to both motors now)
+
+- `OP:x.x` -> Outer-loop(line) Kp
+- `OV:x.x` -> Outer-loop Ki
+- `OD:x.x` -> Outer-loop Kd
 - `RV:x.x` -> Race base velocity (m/s)
 
-Always terminate commands with `\n` or `\r`.
+No need to terminate commands with `\n` or `\r`.
 
 Quick Start - Preparing the Robot
 ---------------------------------
@@ -65,15 +66,10 @@ Part A — Motor (Inner-Loop) PID Tuning (Speed Control)
 -----------------------------------------------------
 Goal: make the motor follow a target speed quickly without oscillation.
 
-Baseline parameters (factory):
-- `Kp = 0.6`
-- `Ki = 5.0`
+Parameters now (only based on my short test):
+- `Kp = 0.5`
+- `Ki = 1.0`
 - `Kd = 0.0`
-
-Step 0 — Measure MAX_SPEED
-1. With the robot on bench, allow the wheel to spin free and set `pot` to max.
-2. Observe `Real:v` in telemetry. That measured top speed = `MAX_SPEED`.
-3. If top speed exceeds 1.2 m/s, temporarily cap `race_v_base` when testing.
 
 Step 1 — Kp (Proportional) — speed of response
 1. Set `Ki = 0` and `Kd = 0` via BLE: `II:0.0`, `ID:0.0`.
@@ -103,14 +99,14 @@ Goal: produce a steering correction from line position and keep base velocity
 steady. The outer loop outputs `steer_correction` which is added/subtracted to
 left/right base speed.
 
-Typical starting gains (outer):
+Gains now(outer) (without any testing):
 - `Kp_outer = 1.5`
 - `Ki_outer = 0.1`
 - `Kd_outer = 0.05`
 
 Procedure
 1. Place the robot on the track at low base speed (e.g., `RV:0.3`).
-2. Use `js_up` to start race only when ready (RACE mode shows READY menu).
+2. Use `js_fire` to start race only when ready (RACE mode shows READY menu).
 3. Observe `Pos` and `Correction` telemetry in RACE mode.
 4. If steering is too weak: increase `Kp_outer`.
 5. If oscillatory steering: add `Kd_outer` to damp, or reduce `Kp_outer`.
@@ -123,10 +119,8 @@ Lost-line strategy
 
 Part C — Race Base Velocity (`race_v_base`) and Start Procedure
 ---------------------------------------------------------------
-1. `race_v_base` sets the nominal forward speed; send `RV:0.5` via BLE to change.
-2. Default `race_v_base` = 0.5 m/s; recommended range [0.2, 1.0] during tuning.
-3. Bind `js_up` to start the race; ISR sets a flag and main thread clears integrals
-   and prints the start message.
+1. `race_v_base` sets the nominal forward speed; send e.g. `RV:0.5` via BLE to change.
+3. Bind `js_fire` to start the race; ISR sets a flag and main thread clears integrals and prints the start message.
 
 Practical tuning loop for RACE
 1. Set `RV:0.4` and test on straight track to validate speed tracking.
@@ -134,7 +128,7 @@ Practical tuning loop for RACE
 3. Switch to track mode, tune outer loop (Part B) at low speed.
 4. Gradually raise `RV` and verify stability at each increment.
 
-Advanced Tips
+Tips
 -------------
 - Log to file: use a short Python script to capture serial telemetry and plot
   `Tgt`, `Real`, and `PWM` over time for quantitative tuning.
@@ -148,7 +142,7 @@ Troubleshooting Common Symptoms
 - Slow convergence: increase Ki, but watch for overshoot.
 - Sudden yaw or drift at start: ensure `last_line_pos` is reset at race start
   (the code does this) and check sensor calibration.
-- BLE commands not applied: ensure final `\n`/`\r` and verify BLE link (Group11).
+- BLE commands not applied/not connected: BLE module disconnect and reconnect
 
 Appendix: Example BLE session (quick copy/paste)
 -----------------------------------------------
@@ -159,11 +153,4 @@ ID:0.02
 RV:0.5
 OP:1.5
 ```
-
-Contact & Contribution
-----------------------
-If you refine tuning procedures or create scripts, add them under `tools/` and
-reference them here. Keep notes of the final per-track parameters under a
-track-specific file (e.g., `doc/tracks/track_name.md`).
-
 ================================================================================

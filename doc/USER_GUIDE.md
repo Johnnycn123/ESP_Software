@@ -36,8 +36,8 @@ Press the **FIRE button** on the joystick to cycle through the system states.
 - **Purpose**: Safety mode for powering up or standby.
 - **Telemetry**: Displays `=== System IDLE ===`.
 
-### 4.2 TASK 1: PID Speed Control
-- **Logic**: Implements a "True-DT" PID control loop.
+### 4.2 TASK 1: PI Speed Control
+- **Logic**: Implements a "True-DT" PI control loop.
 - **Inputs**: 
         - Left Potentiometer sets Motor 1 target speed.
         - Right Potentiometer sets Motor 2 target speed.
@@ -46,10 +46,10 @@ Press the **FIRE button** on the joystick to cycle through the system states.
 
 ### 4.3 RACE Mode: Ready → Start → Track
 - **Logic**: Two-stage state machine: READY menu (standby) and RUN (line-following tracking).
-- **How to start**: Enter `RACE` mode by cycling states (FIRE button). When in `RACE` mode, push the joystick UP (`js_up`) to START.
+- **How to start**: Enter `RACE` mode by cycling states (FIRE button). When in `RACE` mode, press the joystick FIRE/center button (`JS_FIRE`) to START.
 - **Race flow**:
-    1. READY: vehicle is stationary; `race_v_base` can be adjusted and the system waits for `js_up`.
-    2. RUN: after `js_up`, the outer loop (line PID) computes a steering correction and inner speed PID tracks target wheel speeds.
+    1. READY: vehicle is stationary; `race_v_base` can be adjusted and the system waits for `JS_FIRE`.
+    2. RUN: after `JS_FIRE`, the outer loop (line PID) computes a steering correction and inner speed PID tracks target wheel speeds.
 - **Telemetry**: RACE mode prints `Pos`, `Correction` (steer output), and wheel speeds. Example:
 
 ```
@@ -69,17 +69,26 @@ For full step-by-step tuning procedures and troubleshooting, see `doc/TUNING_GUI
 Quick BLE command summary (for quick adjustments):
 
 - `IP:x.x` -> set inner-loop Kp (both motors)
-- `II:x.x` -> set inner-loop Ki
-- `ID:x.x` -> set inner-loop Kd
-- `OP:x.x` -> set outer-loop (line) Kp
-- `RV:x.x` -> set race base velocity (m/s)
+- `II:x.x` -> set inner-loop Ki (both motors)
+- `ID:x.x` -> set inner-loop Kd (both motors)
 
-All BLE commands require a final `\n` or `\r`. Use the BLE terminal app connected to `Group11` at 9600 bps.
+- `OP:x.x` -> set outer-loop (line) Kp
+- `OI:x.x` -> set outer-loop (line) Ki
+- `OD:x.x` -> set outer-loop (line) Kd
+- `RV:x.x` -> set race base velocity (m/s) (clamped to 1.2 m/s)
+
+Use the BLE terminal app connected to `Group11` at 9600 bps.
+
+Defaults (in code):
+
+- Inner PID: `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
+- Outer PID: `Kp=1.5`, `Ki=0.1`, `Kd=0.05`
+- `race_v_base` default: `0.5` m/s; `MAX_SPEED` = `1.2` m/s
 
 ---
 
 ## 6. Safety & Protection
-- **Integrate Reset**: Integral terms are automatically cleared when switching tasks to prevent "jumps".
+- **Integral Reset**: Integral terms are automatically cleared when switching tasks to prevent "jumps".
 - **Timing Protection**: If the loop stalls (dt > 100ms), the PID skips the calculation to prevent integral explosion.
 - **De-jitter Logic**: Motors are forced to zero if target speed is below 0.05 m/s to prevent low-speed oscillations.
 
@@ -88,6 +97,6 @@ All BLE commands require a final `\n` or `\r`. Use the BLE terminal app connecte
 ## 7. Compilation & Deployment
 Use the Mbed CLI to build the project:
 ```bash
-mbed compile -t GCC_ARM -m NUCLEO_F401RE
+mbed compile
 ```
 Flash the resulting `.bin` file to the Nucleo board via USB drag-and-drop.
