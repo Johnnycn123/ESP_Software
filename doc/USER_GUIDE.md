@@ -1,102 +1,133 @@
 # ESP Software - Complete User Guide
 
 ## 1. Introduction
-This guide describes the software architecture and operation of the ESP (Electronic Systems Project) robot, built on the **ST Nucleo-F401RE** platform using **Mbed OS**. The system implements a robust, modular, and real-time control architecture for a differential drive robot.
+
+This guide describes the current software behavior of the ESP robot on **NUCLEO-F401RE** with **Mbed OS**.
+
+The codebase uses a decoupled control layout:
+- HAL components (`Motor`, `lsens`) handle hardware I/O
+- control logic (`PIDController`, `LineFollower`) runs in `main.cpp`
+- BLE command parsing updates runtime parameters without recompilation
 
 ---
 
-## 2. Hardware Architecture
-- **MCU**: STM32F401RE (ARM Cortex-M4)
-- **Motors**: Dual DC motors with quadrature encoders (256 PPR).
-- **Line Sensors**: 6-channel IR reflectance sensors for line tracking.
-- **Wireless**: HM-10 Bluetooth module (BLE) for remote diagnostics and tuning.
-- **Controls**: On-board joystick (FIRE button) and dual potentiometers for manual input.
+## 2. Hardware Overview
+
+- MCU: STM32F401RE (Cortex-M4)
+- Actuation: dual DC motors with quadrature encoders
+- Sensing: 6-channel IR reflectance array (S1..S6)
+- Wireless: HM-10 BLE module (`Group11`, 9600 bps)
+- Local input: joystick center button (`JS_FIRE`) and dual potentiometers
 
 ---
 
-## 3. Software Architecture
-The project follows a **Decoupled Architecture** where hardware abstraction is separated from control logic.
+## 3. Runtime Architecture
 
-### 3.1 Modular Design
-- **`Motor` Class**: Encapsulates PWM generation and encoder speed calculation.
-- **`PIDController` Class**: Standard PID algorithm with anti-windup and derivative filtering.
-- **`BleParser` Class**: Handles incoming Bluetooth commands using a non-blocking character-by-character parser.
-- **`lsens` Class**: Interfaces with the 6-channel IR sensor array.
+### 3.1 Main-loop scheduling
+- a single periodic loop (nominal 50 ms)
+- measured `dt` from `Timer` is passed into speed and PID updates
+- control remains stable even if print/load jitter slightly changes loop duration
 
-### 3.2 Threading & Timing
-The main loop runs as a high-level task scheduler. Time-critical functions (like speed calculation) use the `Timer` class to measure the **actual dt** (elapsed time), ensuring PID accuracy even if the loop frequency varies.
-
----
-
-### 4. Operational Modes (Tasks)
-Press the **FIRE button** on the joystick to cycle through the system states.
-
-### 4.1 IDLE Mode (Default)
-- **State**: Motors are stopped, and PID integrals are reset.
-- **Purpose**: Safety mode for powering up or standby.
-- **Telemetry**: Displays `=== System IDLE ===`.
-
-### 4.2 TASK 1: PI Speed Control
-- **Logic**: Implements a "True-DT" PI control loop.
-- **Inputs**: 
-        - Left Potentiometer sets Motor 1 target speed.
-        - Right Potentiometer sets Motor 2 target speed.
-- **Scaling**: Target speed is scaled to the physical limit defined as `MAX_SPEED` (1.2 m/s).
-- **Telemetry**: Real-time output of Target vs. Actual speed, PWM commands, and measured loop timing (dt).
-
-### 4.3 RACE Mode: Ready → Start → Track
-- **Logic**: Two-stage state machine: READY menu (standby) and RUN (line-following tracking).
-- **How to start**: Enter `RACE` mode by cycling states (FIRE button). When in `RACE` mode, press the joystick FIRE/center button (`JS_FIRE`) to START.
-- **Race flow**:
-    1. READY: vehicle is stationary; `race_v_base` can be adjusted and the system waits for `JS_FIRE`.
-    2. RUN: after `JS_FIRE`, the outer loop (line PID) computes a steering correction and inner speed PID tracks target wheel speeds.
-- **Telemetry**: RACE mode prints `Pos`, `Correction` (steer output), and wheel speeds. Example:
-
-```
-[RUN] Pos:0.12 Correction:0.08 | V(0.50, 0.49) | S6:0.12
-```
-
-**Notes**:
-- Adjust `race_v_base` via BLE (`RV:x.x`) while in READY mode.
-- `last_line_pos` is reset when the race starts to avoid stale direction memory.
-- Sensor calibration and detailed tuning steps are in `doc/TUNING_GUIDE.md`.
+### 3.2 Main components
+- `Motor`: encoder delta -> signed speed (`m/s`), and normalized PWM command (`-1..1`)
+- `PIDController`: configurable PID with anti-windup and derivative limiting
+- `LineFollower`: line state machine and steering generation from sensor confidence
+- `BleParser`: non-blocking command parser for tuning and race triggers
 
 ---
 
-## 5. Bluetooth Tuning & Commands
-For full step-by-step tuning procedures and troubleshooting, see `doc/TUNING_GUIDE.md`.
+## 4. Operating Modes
 
-Quick BLE command summary (for quick adjustments):
+Press `JS_FIRE` to cycle:
+`IDLE -> TASK1 -> TASK2 -> RACE READY -> RACE RUN -> IDLE`
 
-- `IP:x.x` -> set inner-loop Kp (both motors)
-- `II:x.x` -> set inner-loop Ki (both motors)
-- `ID:x.x` -> set inner-loop Kd (both motors)
+### 4.1 IDLE
+- motors forced to zero
+- safe standby mode
+- telemetry shows `=== System IDLE ===`
 
-- `OP:x.x` -> set outer-loop (line) Kp
-- `OI:x.x` -> set outer-loop (line) Ki
-- `OD:x.x` -> set outer-loop (line) Kd
-- `RV:x.x` -> set race base velocity (m/s) (clamped to 1.2 m/s)
+### 4.2 TASK1 - True-dt speed control test
+- left/right pots set target speed for motor1/motor2
+- targets are scaled by `MAX_SPEED` (1.2 m/s)
+- inner PID tracks speed and prints:
+  - measured `dt`
+  - target speed
+  - actual speed
+  - PWM command
 
-Use the BLE terminal app connected to `Group11` at 9600 bps.
+### 4.3 TASK2 - Sensor monitor
+- reads calibrated + filtered S1..S6 values
+- keeps motors stopped
+- prints normalized sensor values for calibration checks
 
-Defaults (in code):
+### 4.4 RACE mode
 
-- Inner PID: `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
-- Outer PID: `Kp=1.5`, `Ki=0.1`, `Kd=0.05`
-- `race_v_base` default: `0.5` m/s; `MAX_SPEED` = `1.2` m/s
+#### READY
+- motors stopped
+- waits for start command
+- start triggers:
+  - joystick `JS_FIRE`, or
+  - BLE `GO`
+- `RV:x.x` can change base speed before/during run
+
+#### RUN
+- `LineFollower` computes steering from front sensor confidence (current control uses S2/S3/S4)
+- S6 is used as look-ahead/recovery signal
+- inner speed PID tracks:
+  - `target_v1 = race_v_base + steer`
+  - `target_v2 = race_v_base - steer`
+
+#### TURN sub-flow (BLE `TURN`)
+- pre-hold: short freeze
+- in-place turn: encoder-count based differential rotation
+- settle hold: stop briefly, then resume line following
 
 ---
 
-## 6. Safety & Protection
-- **Integral Reset**: Integral terms are automatically cleared when switching tasks to prevent "jumps".
-- **Timing Protection**: If the loop stalls (dt > 100ms), the PID skips the calculation to prevent integral explosion.
-- **De-jitter Logic**: Motors are forced to zero if target speed is below 0.05 m/s to prevent low-speed oscillations.
+## 5. BLE Commands
+
+### 5.1 Motion/state commands
+- `GO` -> start race in `RACE READY`
+- `TURN` -> trigger 180-degree turnaround flow in `RACE RUN`
+- `N` -> request next task/state
+
+### 5.2 Parameter commands
+- inner loop: `IP:x.x`, `II:x.x`, `ID:x.x`
+- outer loop: `OP:x.x`, `OI:x.x`, `OD:x.x`
+- race base speed: `RV:x.x` (internally clamped to `<= 1.2`)
+
+Notes:
+- parser executes buffered command on newline/carriage-return
+- numeric values outside expected range are rejected
 
 ---
 
-## 7. Compilation & Deployment
-Use the Mbed CLI to build the project:
+## 6. Current default parameters (from code)
+
+- Inner PID (`m1_pid`, `m2_pid`):
+  - `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
+- Outer PID runtime-tuned in `main.cpp`:
+  - `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
+  - derivative limit `3.0`, integral limit `1.0`, anti-windup enabled
+- `race_v_base = 0.5` m/s
+- `MAX_SPEED = 1.2` m/s
+
+---
+
+## 7. Safety mechanisms
+
+- dt guard: invalid/large dt falls back to nominal value
+- integral reset on mode switches and key phase transitions
+- low-target de-jitter in TASK1 (`target < 0.05` -> force zero + reset)
+- non-blocking BLE writes in `dual_printf` to protect control loop timing
+
+---
+
+## 8. Build and flash
+
 ```bash
-mbed compile
+mbed compile -m NUCLEO_F401RE -t GCC_ARM
 ```
-Flash the resulting `.bin` file to the Nucleo board via USB drag-and-drop.
+
+Generated firmware is under `BUILD/NUCLEO_F401RE/GCC_ARM/`.
+Copy the `.bin` to the board USB mass-storage drive, then press reset.

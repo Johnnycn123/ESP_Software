@@ -2,6 +2,10 @@
 MOTOR CLASS REFACTORING COMPLETE - ARCHITECTURE SUMMARY
 ================================================================================
 
+> Status note (2026-04): this document describes the refactor rationale and is
+> kept for design history. For current runtime behavior and commands, prioritize
+> `doc/USER_GUIDE.md` and `doc/TUNING_GUIDE.md`.
+
 # Before vs After
 
 ## BEFORE (Tightly Coupled, Control Inside Motor)

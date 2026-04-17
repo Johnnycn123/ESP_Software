@@ -4,153 +4,159 @@ ESP Software - Parameter Tuning & Troubleshooting Guide
 
 Purpose
 -------
-This document consolidates all parameter tuning & calibration steps for the project.
-It is the single source of truth for:
-- Motor (inner loop) PI tuning
-- Line-following (outer loop) PID tuning
-- Race-mode velocity configuration
-- Sensor calibration and telemetry interpretation
+This document is the practical tuning reference for the current codebase.
 
-Be conservative when changing gains. Always test before full-speed track runs.
+Scope:
+- Inner-loop wheel speed PID tuning
+- Outer-loop line-following PID tuning
+- Sensor calibration checks
+- Race base-speed and turnaround workflow
+
+Be conservative with gain changes and test at low speed first.
 
 Tools Required
 --------------
-- USB Serial terminal (115200) for telemetry output
-- BLE terminal app (connected to device "Group11") for live parameter updates (9600)
-- BLE terminal app - 'Serial Bluetooth Terminal' but maybe only for android?
-- Python + pySerial script for scripted parameter sweeps (I can't, if some of you can)
+- USB serial terminal at 115200 (telemetry)
+- BLE serial app connected to `Group11` at 9600 (runtime parameter updates)
+- Optional: Python + pySerial for logging and plotting
 
-Safety Considerations
+Safety Notes
 ------------
-- Never call blocking printing or acquire mutexes inside ISRs. All ISRs are
-  debounced and only set volatile flags. All prints and state resets happen in
-  the main thread.
-- Use physical limits: `MAX_SPEED` (currently set to 1.2 m/s, based on DR1 theoretical value, change it to really physical speed)
+- Keep wheels off-ground during first PID tests.
+- Avoid aggressive gain jumps (`+0.05` to `+0.2` per iteration is usually enough).
+- Respect speed limit `MAX_SPEED = 1.2 m/s`.
 
-How the System Reports Values
------------------------------
-Telemetry samples are printed periodically by `dual_printf`:
-
-e.g.
+How Telemetry is Reported
+-------------------------
+Example (TASK1):
 ```
 [DT:0.050s] Tgt:0.45 0.45 | Real:0.42 0.43 | PWM:0.35 0.38
 ```
 
-- `[DT:0.050s]` : Actual loop period used for PID (`Timer`-measured)
-- `Tgt:v1 v2`  : Target speeds in m/s
-- `Real:v1 v2` : Encoder-measured speeds in m/s
-- `PWM:u1 u2`  : Normalized PWM commands (range -1.0 .. 1.0)
+- `DT` = actual control-loop delta time
+- `Tgt` = target wheel speeds (m/s)
+- `Real` = measured wheel speeds (m/s)
+- `PWM` = normalized actuator command (`-1.0..1.0`)
 
-Command Summary (BLE)
----------------------
-- `IP:x.x` -> Set inner-loop Kp
-- `II:x.x` -> Set inner-loop Ki
-- `ID:x.x` -> Set inner-loop Kd (now we only use PI, because I think thats more than enough )
-(P, I, D values all apply to both motors now)
-
-- `OP:x.x` -> Outer-loop(line) Kp
-- `OV:x.x` -> Outer-loop Ki
-- `OD:x.x` -> Outer-loop Kd
-- `RV:x.x` -> Race base velocity (m/s)
-
-No need to terminate commands with `\n` or `\r`.
-
-Quick Start - Preparing the Robot
----------------------------------
-1. Ensure the motors are securely mounted and wheels free to spin.
-2. Place the robot on a stable flat bench. Do not run at full speed yet.
-3. Connect USB serial (115200) and BLE terminal (Group11, 9600).
-4. Power on and wait for the system to show `=== System IDLE ===`.
-
-Part A — Motor (Inner-Loop) PID Tuning (Speed Control)
------------------------------------------------------
-Goal: make the motor follow a target speed quickly without oscillation.
-
-Parameters now (only based on my short test):
-- `Kp = 0.5`
-- `Ki = 1.0`
-- `Kd = 0.0`
-
-Step 1 — Kp (Proportional) — speed of response
-1. Set `Ki = 0` and `Kd = 0` via BLE: `II:0.0`, `ID:0.0`.
-2. Increase `IP` gradually: e.g. start `IP:0.2`, then `IP:0.4`, `IP:0.6`.
-3. For each value: command a step input (set pot to desired target), observe:
-   - Rise time (how fast it approaches target)
-   - Overshoot / oscillation
-4. If oscillation appears, reduce `Kp`. If sluggish, increase up to safe range.
-
-Step 2 — Ki (Integral) — remove steady-state error
-1. With `Kp` selected, slowly increase `Ki` (e.g., 1.0 → 5.0 → 10.0).
-2. Watch steady-state error: if robot cannot reach the target, increase `Ki`.
-3. If integral wind-up occurs (large overshoot), add anti-windup or lower Ki.
-
-Step 3 — Kd (Derivative) — damping and disturbance rejection
-1. Add small `Kd` (e.g., `ID:0.02`) to reduce overshoot and damp oscillation.
-2. Increase carefully; derivative amplifies high-frequency noise from encoders.
-
-Anti-windup notes
-- Integral is reset on task switching and optionally when crossing line center in RACE.
-- If you see integral accumulation during long stalls, use a smaller Ki or
-  clamp integral state (code already applies clamping when using PIDController).
-
-Part B — Line Following (Outer-Loop) Tuning (RACE mode)
-------------------------------------------------------
-Goal: produce a steering correction from line position and keep base velocity
-steady. The outer loop outputs `steer_correction` which is added/subtracted to
-left/right base speed.
-
-Gains now(outer) (without any testing):
-- `Kp_outer = 1.5`
-- `Ki_outer = 0.1`
-- `Kd_outer = 0.05`
-
-Procedure
-1. Place the robot on the track at low base speed (e.g., `RV:0.3`).
-2. Use `js_fire` to start race only when ready (RACE mode shows READY menu).
-3. Observe `Pos` and `Correction` telemetry in RACE mode.
-4. If steering is too weak: increase `Kp_outer`.
-5. If oscillatory steering: add `Kd_outer` to damp, or reduce `Kp_outer`.
-6. `Ki_outer` can be small; it helps correct slowly varying offset (sensor miscalibration).
-
-Lost-line strategy
-- If sensors return near-zero sum, code will reuse `last_line_pos` to avoid
-  sudden flips; consider implementing a lost-line timeout to safely stop
-  after N consecutive missed samples (recommended > 300ms).
-
-Part C — Race Base Velocity (`race_v_base`) and Start Procedure
----------------------------------------------------------------
-1. `race_v_base` sets the nominal forward speed; send e.g. `RV:0.5` via BLE to change.
-3. Bind `js_fire` to start the race; ISR sets a flag and main thread clears integrals and prints the start message.
-
-Practical tuning loop for RACE
-1. Set `RV:0.4` and test on straight track to validate speed tracking.
-2. Tune inner loop first (Part A) until both motors track `race_v_base` precisely.
-3. Switch to track mode, tune outer loop (Part B) at low speed.
-4. Gradually raise `RV` and verify stability at each increment.
-
-Tips
--------------
-- Log to file: use a short Python script to capture serial telemetry and plot
-  `Tgt`, `Real`, and `PWM` over time for quantitative tuning.
-- Use automated step-test: apply a step target and measure rise time and overshoot.
-- If one motor consistently lags, consider separate `Kp/Ki` per motor.
-- Consider implementing parameter persistence to flash memory once tuned.
-
-Troubleshooting Common Symptoms
--------------------------------
-- Oscillation after increasing Kp: reduce Kp, increase Kd slightly.
-- Slow convergence: increase Ki, but watch for overshoot.
-- Sudden yaw or drift at start: ensure `last_line_pos` is reset at race start
-  (the code does this) and check sensor calibration.
-- BLE commands not applied/not connected: BLE module disconnect and reconnect
-
-Appendix: Example BLE session (quick copy/paste)
------------------------------------------------
+Example (RACE RUN):
 ```
-IP:0.6
-II:5.0
+[RUN][S2S3S4][TRACKING] Pos:0.12 Corr:0.08 Conf:0.41 Side:1 | V(0.50, 0.49) | S6:0.12
+```
+
+- `Pos` = line position estimate
+- `Corr` = steering correction from outer loop
+- `Conf` = front-sensor confidence sum
+- `S6` = look-ahead channel reading
+
+BLE Command Summary
+-------------------
+Motion/state:
+- `GO`   -> start race in `RACE READY`
+- `TURN` -> start encoder-based turnaround sequence during race
+- `N`    -> request next task/state
+
+Inner loop:
+- `IP:x.x` -> inner `Kp` (both motors)
+- `II:x.x` -> inner `Ki` (both motors)
+- `ID:x.x` -> inner `Kd` (both motors)
+
+Outer loop:
+- `OP:x.x` -> outer `Kp`
+- `OI:x.x` -> outer `Ki`
+- `OD:x.x` -> outer `Kd`
+
+Race:
+- `RV:x.x` -> base speed (clamped to `<= 1.2`)
+
+Part A - Inner Loop Tuning (TASK1)
+----------------------------------
+Goal: stable speed tracking with small steady-state error.
+
+Current defaults:
+- `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
+
+Procedure:
+1. Enter `TASK1` mode.
+2. Disable I and D first: send `II:0.0`, `ID:0.0`.
+3. Increase `IP` stepwise (`0.2 -> 0.4 -> 0.6 ...`) and observe rise time/overshoot.
+4. Pick the highest `Kp` that does not sustain oscillation.
+5. Increase `Ki` gradually to remove steady-state bias.
+6. Add small `Kd` only if needed to damp residual oscillation.
+
+Acceptance checklist:
+- reaches target quickly
+- no persistent oscillation
+- both motors track similarly
+
+Part B - Sensor Quality Check (TASK2)
+-------------------------------------
+Goal: verify normalized sensor quality before line tuning.
+
+Procedure:
+1. Enter `TASK2` mode.
+2. Observe `Norm S1..S6` while moving robot over black/white regions.
+3. Confirm active front control channels (S2/S3/S4) show clear contrast.
+4. Confirm S6 reacts ahead of front sensors when approaching line features.
+
+If values are noisy or compressed:
+- re-check sensor height/angle
+- update calibration constants in `main.cpp`
+- reduce speed for first race tests
+
+Part C - Outer Loop Tuning (RACE)
+---------------------------------
+Goal: stable steering without zig-zag or delayed correction.
+
+Current runtime defaults:
+- `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
+
+Procedure:
+1. Set safe base speed (for example `RV:0.30` to `RV:0.45`).
+2. Start from `RACE READY` using `JS_FIRE` or `GO`.
+3. Tune `OP` first:
+   - too weak cornering -> increase `OP`
+   - aggressive weaving -> reduce `OP`
+4. Tune `OD`:
+   - add damping if response overshoots and hunts
+5. Tune `OI` carefully:
+   - use small values to correct slow bias
+   - too high can cause drift/over-correction
+
+Use state info in telemetry:
+- frequent `PRE_LOST/LOST` means confidence threshold or speed is too aggressive
+- persistent one-side misses usually indicate sensor calibration or mechanical alignment issue
+
+Part D - Turnaround Workflow (`TURN`)
+-------------------------------------
+`TURN` in RACE triggers:
+1. pre-hold (freeze)
+2. encoder-based in-place turn
+3. settle hold, then resume tracking
+
+If turn quality is poor:
+- lower `TURN_PWM_CMD` for precision
+- increase settle time before re-entering tracking
+
+Troubleshooting
+---------------
+- High-frequency jitter around center:
+  - reduce `OP` or increase deadband
+- Slow line reacquire after lost:
+  - raise `recover_steer` or lower speed
+- Inner loop looks good but race unstable:
+  - sensor confidence is likely the limiting factor, inspect TASK2 first
+- BLE commands not taking effect:
+  - verify BLE baud and line endings in app
+
+Quick BLE Session (example)
+---------------------------
+```
+IP:0.55
+II:0.80
 ID:0.02
-RV:0.5
-OP:1.5
+RV:0.45
+OP:1.40
+OI:0.02
+OD:0.10
 ```
 ================================================================================
