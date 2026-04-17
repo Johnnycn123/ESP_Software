@@ -17,8 +17,10 @@ public:
      * Constructor: Receives references to the serial port and left/right PID controllers.
      * Uses Dependency Injection to decouple the parser from hardware specifics.
      */
-    BleParser(BufferedSerial& bt, PIDController& m1, PIDController& m2, PIDController& line, float& race_v_base)
-        : bt_(bt), m1_pid_(m1), m2_pid_(m2), line_pid_(line), race_v_base_(race_v_base), rx_idx_(0) {}
+    BleParser(BufferedSerial& bt, PIDController& m1, PIDController& m2, PIDController& line, float& race_v_base,
+              volatile bool& go_req, volatile bool& turn_req, volatile bool& next_req)
+        : bt_(bt), m1_pid_(m1), m2_pid_(m2), line_pid_(line), race_v_base_(race_v_base),
+          go_req_(go_req), turn_req_(turn_req), next_req_(next_req), rx_idx_(0) {}
 
     /**
      * Core parsing function: Non-blocking reading and command routing.
@@ -33,8 +35,20 @@ public:
                 if (rx_idx_ > 0) {
                     rx_buffer_[rx_idx_] = '\0'; 
                     
+                    if (strcmp(rx_buffer_, "GO") == 0) {
+                        go_req_ = true;
+                        dual_printf("\r\n[BLE] GO received.\n");
+                    }
+                    else if (strcmp(rx_buffer_, "N") == 0) {
+                        next_req_ = true;
+                        dual_printf("\r\n[BLE] NEXT state request received.\n");
+                    }
+                    else if (strcmp(rx_buffer_, "TURN") == 0) {
+                        turn_req_ = true;
+                        dual_printf("\r\n[BLE] TURN received.\n");
+                    }
                     // Length defense: expect format like "IP:1.5" (min 4 chars, ':' at index 2)
-                    if (rx_idx_ >= 4 && rx_buffer_[2] == ':') {
+                    else if (rx_idx_ >= 4 && rx_buffer_[2] == ':') {
                         float val = atof(&rx_buffer_[3]); 
                         
                         if (std::isfinite(val) && val >= 0.0f && val < 50.0f) {
@@ -93,6 +107,9 @@ private:
     PIDController& m2_pid_;
     PIDController& line_pid_;
     float& race_v_base_;
+    volatile bool& go_req_;
+    volatile bool& turn_req_;
+    volatile bool& next_req_;
     char rx_buffer_[64];
     int rx_idx_;
 };
