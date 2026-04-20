@@ -139,13 +139,7 @@ int main() {
   line_cfg.front_weights[3] = 1.0f;
   line_cfg.front_weights[4] = 0.0f;
   line_cfg.track_threshold = 0.16f;
-  line_cfg.pre_lost_threshold = 0.06f;
-  line_cfg.look_ahead_trigger = 0.60f;
   line_cfg.center_deadband = 0.028f;
-  line_cfg.pre_lost_steer_scale = 0.85f;
-  line_cfg.recover_steer = 0.32f;      // conservative lost recovery (avoid circling)
-  line_cfg.recovering_steer = 0.28f;   // secondary steer after look-ahead reacquire
-  line_cfg.lost_hold_time_s = 0.40f;   // hold straight longer before sweep search
   line_follower.set_config(line_cfg);
 
   task = IDLE;
@@ -353,7 +347,7 @@ int main() {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
           dual_printf("Speed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
-          dual_printf("Front sensors in control: S2,S3,S4 (S1,S5 disabled) | S6 look-ahead only.\n");
+          dual_printf("Front sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
           dual_printf("Push JS_FIRE (Center) or send 'GO' via BLE to START.\n");
           dual_printf("During RUN, send 'TURN' via BLE for encoder-based 180 deg turnaround.\n");
           printed = true;
@@ -516,12 +510,8 @@ int main() {
         static int p_cnt = 0;
         if (++p_cnt >= 10) {
             p_cnt = 0;
-            const char* state_str = "TRACKING";
-            if (lf.state == LineState::PRE_LOST) state_str = "PRE_LOST";
-            else if (lf.state == LineState::LOST) state_str = "LOST";
-            else if (lf.state == LineState::RECOVERING) state_str = "RECOVERING";
-            dual_printf("\r[RUN][S2S3S4][%s] Pos:%.2f Corr:%.2f Conf:%.2f Side:%d | V(%.2f, %.2f) | S6:%.2f   ",
-                   state_str, lf.line_pos, steer_correction, lf.confidence, lf.last_seen_side,
+            dual_printf("\r[RUN][S2S3S4] Pos:%.2f Corr:%.2f Conf:%.2f Side:%d | V(%.2f, %.2f) | S6:%.2f   ",
+                   lf.line_pos, steer_correction, lf.confidence, lf.last_seen_side,
                    motor1.get_speed_mps(), motor2.get_speed_mps(), sens_read[5]);
         }
 
