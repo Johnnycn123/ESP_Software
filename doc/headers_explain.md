@@ -24,8 +24,8 @@ This document summarizes the purpose and key behavior of project-specific header
 ### Supported commands (current implementation)
 - **State/mode**
   - `GO` -> start race when system is in `RACE READY`
-  - `N` -> request next state (same effect path as joystick flag)
-  - `TURN` -> trigger encoder-based in-place turnaround during race
+  - `N` -> sets `task_switch_req` (same path as joystick debounced press)
+  - `TURN` -> sets `race_turn_req` (consumed by `Turn180Controller` during `RACE RUN`)
 - **Inner-loop PID**
   - `IP:x.x`, `II:x.x`, `ID:x.x`
 - **Outer-loop PID**
@@ -41,23 +41,27 @@ This document summarizes the purpose and key behavior of project-specific header
 
 ## 3. `line_follower.hpp`
 
-`LineFollower` encapsulates line-state estimation and steering policy, using a separate PID instance for correction generation.
+`LineFollower` estimates line position and steering from the front IR array, using a dedicated outer `PIDController`.
 
 ### Inputs and outputs
-- Input: processed 6-channel sensor array from `lsens`
+- Input: processed 6-channel sensor array from `lsens` (index 5 unused in control)
 - Output (`LineFollowOutput`):
-  - `line_pos`, `steer`, `confidence`
-  - `state` in `{TRACKING, PRE_LOST, LOST, RECOVERING}`
-  - `last_seen_side`, `look_ahead_hit`
+  - `line_pos`, `steer`, `confidence`, `last_seen_side`
 
 ### Behavior summary
-- uses configurable weights and validity mask (currently front control uses S2/S3/S4)
-- degrades control smoothly through `TRACKING -> PRE_LOST -> LOST`
-- uses S6 look-ahead threshold to enter `RECOVERING`
-- applies deadband and PID reset around center crossing to reduce hunting
-- alternates sweep direction in prolonged `LOST` state to avoid one-way circling
+- configurable weights and validity mask (front control: **S2/S3/S4** in default `main` config)
+- if `confidence < track_threshold`: `steer = 0`, outer PID reset (no lost-line sweep)
+- center deadband zeros steer and resets outer PID to limit hunting
+- `get_config()` returns the active config copy (used e.g. by `Turn180Controller` line-align exit checks)
 
-## 4. `lsens.hpp`
+## 4. `turn_180.hpp`
+
+`Turn180Controller` implements the BLE `TURN` state machine during `RACE RUN`: calm, encoder turn, calm, closed-loop line-align, calm, then hand back to `main`.
+
+- Depends on `Motor`, `PIDController` (line + inner), `LineFollower`, `lsensor`, and `race_turn_req`.
+- Implementation: `src/turn_180.cpp`.
+
+## 5. `lsens.hpp`
 
 `lsens` is the line-sensor abstraction layer.
 
@@ -67,14 +71,14 @@ This document summarizes the purpose and key behavior of project-specific header
 - per-channel calibration: `set_calibration(white, black)` with swapped-input auto-correct
 - low-pass filtering: configurable `lpf_alpha`, plus `reset_filter()`
 
-## 5. Header-only Notes
+## 6. Header-only Notes
 
 `pid_controller.hpp` and `ble_parser.hpp` currently contain method definitions inline in the header.
 
 - this works with the current build layout
 - if these headers are included by many translation units, consider moving implementations to `.cpp` files (or marking suitable methods `inline`) to keep link behavior predictable and compile time lower
 
-## 6. Why `Printy` is not used in control path
+## 7. Why `Printy` is not used in control path
 
 `Printy` still exists in `include/printy.hpp` + `src/printy.cpp`, but `main.cpp` uses `dual_printf` for runtime telemetry:
 

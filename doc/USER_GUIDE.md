@@ -6,7 +6,7 @@ This guide describes the current software behavior of the ESP robot on **NUCLEO-
 
 The codebase uses a decoupled control layout:
 - HAL components (`Motor`, `lsens`) handle hardware I/O
-- control logic (`PIDController`, `LineFollower`) runs in `main.cpp`
+- control logic (`PIDController`, `LineFollower`) runs in `main.cpp` with BLE turnaround in `Turn180Controller` (`turn_180.cpp`)
 - BLE command parsing updates runtime parameters without recompilation
 
 ---
@@ -31,8 +31,9 @@ The codebase uses a decoupled control layout:
 ### 3.2 Main components
 - `Motor`: encoder delta -> signed speed (`m/s`), and normalized PWM command (`-1..1`)
 - `PIDController`: configurable PID with anti-windup and derivative limiting
-- `LineFollower`: line state machine and steering generation from sensor confidence
+- `LineFollower`: line position and steering from front sensor confidence (no separate lost-line state machine)
 - `BleParser`: non-blocking command parser for tuning and race triggers
+- `Turn180Controller`: BLE `TURN` sequence during `RACE RUN` (see section 4.4)
 
 ---
 
@@ -63,7 +64,7 @@ Press `JS_FIRE` to cycle:
 ### 4.4 RACE mode
 
 #### READY
-- motors stopped
+- motors stopped; `Turn180Controller` is reset each iteration (safe idle)
 - waits for start command
 - start triggers:
   - joystick `JS_FIRE`, or
@@ -71,16 +72,25 @@ Press `JS_FIRE` to cycle:
 - `RV:x.x` can change base speed before/during run
 
 #### RUN
-- `LineFollower` computes steering from front sensor confidence (current control uses S2/S3/S4)
-- S6 is used as look-ahead/recovery signal
-- inner speed PID tracks:
+- `LineFollower` computes steering from front sensor confidence (control uses **S2/S3/S4**; S1/S5 masked out)
+- **S6 is read and shown in telemetry but not used for steering** (reserved / debug)
+- inner wheel-speed PIDs output **signed PWM [-1, 1]** (reverse/brake allowed)
+- speed loop tracks:
   - `target_v1 = race_v_base + steer`
   - `target_v2 = race_v_base - steer`
+- per-wheel targets clamped to `[0, MAX_SPEED]` before the inner loop
 
-#### TURN sub-flow (BLE `TURN`)
-- pre-hold: short freeze
-- in-place turn: encoder-count based differential rotation
-- settle hold: stop briefly, then resume line following
+#### TURN sub-flow (BLE `TURN`, only while `RACE RUN`)
+
+Handled by `Turn180Controller::step_while_racing()`:
+
+1. **PreHold** — 1 s, motors off, PIDs reset  
+2. **Turn** — open-loop differential PWM until encoder pulse target or timeout (`motor.hpp`)  
+3. **PostTurnCalm** — 1 s, motors off  
+4. **LineAlign** — reads sensors, `LineFollower::update`, zero base speed: `target_v1 = steer`, `target_v2 = -steer` (clamped), inner PIDs; exit when line centered (confidence + deadband hold) or align timeout  
+5. **FinalCalm** — 1 s, motors off; then `LineFollower` + filter + PIDs reset, resume normal RUN loop  
+
+Encoder timeout still runs the same post-turn calm, align, and final calm chain.
 
 ---
 
@@ -88,8 +98,8 @@ Press `JS_FIRE` to cycle:
 
 ### 5.1 Motion/state commands
 - `GO` -> start race in `RACE READY`
-- `TURN` -> trigger 180-degree turnaround flow in `RACE RUN`
-- `N` -> request next task/state
+- `TURN` -> trigger turnaround sequence in `RACE RUN` (ignored if not running)
+- `N` -> sets the same flag as `JS_FIRE` (advance mode / start in READY)
 
 ### 5.2 Parameter commands
 - inner loop: `IP:x.x`, `II:x.x`, `ID:x.x`
@@ -106,6 +116,7 @@ Notes:
 
 - Inner PID (`m1_pid`, `m2_pid`):
   - `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
+  - output limits **-1.0 .. 1.0** (normalized PWM)
 - Outer PID runtime-tuned in `main.cpp`:
   - `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
   - derivative limit `3.0`, integral limit `1.0`, anti-windup enabled
@@ -116,7 +127,7 @@ Notes:
 
 ## 7. Safety mechanisms
 
-- dt guard: invalid/large dt falls back to nominal value
+- dt guard: invalid/large dt falls back to nominal value (`clamp_loop_dt`)
 - integral reset on mode switches and key phase transitions
 - low-target de-jitter in TASK1 (`target < 0.05` -> force zero + reset)
 - non-blocking BLE writes in `dual_printf` to protect control loop timing

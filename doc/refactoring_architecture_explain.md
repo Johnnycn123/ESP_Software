@@ -5,6 +5,10 @@ MOTOR CLASS REFACTORING COMPLETE - ARCHITECTURE SUMMARY
 > Status note (2026-04): this document describes the refactor rationale and is
 > kept for design history. For current runtime behavior and commands, prioritize
 > `doc/USER_GUIDE.md` and `doc/TUNING_GUIDE.md`.
+>
+> Addendum: BLE `TURN` sequencing lives in `Turn180Controller` (`include/turn_180.hpp`,
+> `src/turn_180.cpp`), not in `Motor`. `Motor` remains a signed-PWM HAL; inner speed
+> PIDs use output range **[-1, 1]** for reverse/brake where needed.
 
 # Before vs After
 

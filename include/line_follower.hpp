@@ -24,6 +24,7 @@ public:
   LineFollowOutput update(const float sensors[6], float dt) noexcept;
   void reset() noexcept;
   void set_config(const LineFollowerConfig& cfg) noexcept { cfg_ = cfg; }
+  const LineFollowerConfig& get_config() const noexcept { return cfg_; }
 
 private:
   PIDController& line_pid_;

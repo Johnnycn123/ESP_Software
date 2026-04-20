@@ -4,6 +4,7 @@
 #include "lsens.hpp"
 #include "pid_controller.hpp"
 #include "line_follower.hpp"
+#include "turn_180.hpp"
 #include "ble_parser.hpp"
 /* #include "printy.hpp"
 #include "C12832.h" */
@@ -15,8 +16,6 @@
 #include <chrono>
 
 using namespace std::chrono;
-
-#define SLEEP(x) (ThisThread::sleep_for(std::chrono::milliseconds(x)))
 
 volatile enum {
   IDLE, TASK1, TASK2, RACE
@@ -50,9 +49,21 @@ volatile bool race_turn_req = false; // BLE "TURN" request flag
 float race_v_base = 0.5f;           // Default race starting speed (0.5 m/s)
 const float MAX_SPEED = 1.2f;       // Maximum real speed limit
 
+namespace {
+inline float clamp_loop_dt(float dt) { return (dt > 0.1f || dt <= 0.0f) ? 0.05f : dt; }
+inline void motors_pwm_zero() {
+  motor1.set_pwm_command(0.0f);
+  motor2.set_pwm_command(0.0f);
+}
+inline void clamp_speed01(float& v) {
+  if (v < 0.0f) v = 0.0f;
+  else if (v > MAX_SPEED) v = MAX_SPEED;
+}
+}  // namespace
+
 // PID instances declaration with initial gains
-PIDController m1_pid(0.5f, 1.0f, 0.0f, 0.0f, 1.0f); //kp, ki, kd, out_min, out_max
-PIDController m2_pid(0.5f, 1.0f, 0.0f, 0.0f, 1.0f);
+PIDController m1_pid(0.5f, 1.0f, 0.0f, -1.0f, 1.0f); // out: signed PWM [-1,1] for reverse/brake
+PIDController m2_pid(0.5f, 1.0f, 0.0f, -1.0f, 1.0f);
 PIDController line_pid(1.5f, 0.1f, 0.05f, -0.8f, 0.8f); // Outer PID
 
 // --- ISR Communication & Debounce Flags ---
@@ -65,42 +76,24 @@ BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base, race_go_req, rac
 // --- Race Global State ---
 LineFollowerConfig line_cfg;
 LineFollower line_follower(line_pid, line_cfg);
+Turn180Controller turn180(motor1, motor2, line_pid, m1_pid, m2_pid, line_follower, lsensor, race_turn_req);
 
 // Mutex to protect serial write operations
 static Mutex serial_mutex;
 
-/**
- * Safe dual-serial print function
- * - Uses vsnprintf to prevent buffer overflows
- * - Uses Mutex to ensure thread safety
- * - Uses non-blocking writes for the BLE serial to prevent blocking the control thread
- */
+/** USB + non-blocking BLE; mutex + vsnprintf length cap. */
 void dual_printf(const char* format, ...) {
-    char buffer[256];
-    va_list args;
-    
-    // Format the string (with length checking)
-    va_start(args, format);
-    vsnprintf(buffer, sizeof(buffer), format, args);
-    va_end(args);
-    
-    size_t len = strlen(buffer);
-    
-    // Critical section: Serial access protected by mutex
-    serial_mutex.lock();
-    
-    // USB Serial: Synchronous write (Baud rate is fast enough, won't block)
-    pc.write(buffer, len);
-    
-    // BLE Serial: Non-blocking write 
-    // Only write if the buffer has space to avoid blocking the main thread
-    if (bt.writable()) {
-        bt.write(buffer, len);
-    }
-    // If the buffer is full, the message is silently dropped to preserve control loop real-time performance
-    
-    serial_mutex.unlock();
-} 
+  char buffer[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(buffer, sizeof(buffer), format, args);
+  va_end(args);
+  size_t len = strlen(buffer);
+  serial_mutex.lock();
+  pc.write(buffer, len);
+  if (bt.writable()) bt.write(buffer, len);
+  serial_mutex.unlock();
+}
 
 void setup_bluetooth_name() {
     bt.write("AT+NAMEGroup11", 14);
@@ -116,12 +109,6 @@ void isr_toggle_state(void) {
         task_switch_req = true;
         last_fire_time = now;
     }
-}
-
-void toggle_dir(void) {
-  motor1.toggle_dir();
-  motor2.toggle_dir();
-  return;
 }
 
 int main() {
@@ -147,18 +134,11 @@ int main() {
   status_led = 0;
   motor1.set_dir(M1_FWD);
   motor2.set_dir(M2_FWD);
-  // Use the HAL interface to ensure that the motor is at a standstill at power-up
-  motor1.set_pwm_command(0.0f); 
-  motor2.set_pwm_command(0.0f);
+  motors_pwm_zero();
   lsensor.enable(0);
   lsensor.set_lpf_alpha(0.32f); // faster response with acceptable smoothing
   // Sensor black/white calibration table (example values, should be fine-tuned on real track).
-  lsensor.set_calibration(0, 0.93f, 0.06f); // S1 (ignored in weighted error due to failure)
-  lsensor.set_calibration(1, 0.93f, 0.06f); // S2
-  lsensor.set_calibration(2, 0.93f, 0.06f); // S3
-  lsensor.set_calibration(3, 0.93f, 0.06f); // S4
-  lsensor.set_calibration(4, 0.93f, 0.06f); // S5
-  lsensor.set_calibration(5, 0.93f, 0.06f); // S6 look-ahead trigger
+  for (int i = 0; i < 6; ++i) lsensor.set_calibration(i, 0.93f, 0.06f);
   line_pid.set_kp(1.55f);
   line_pid.set_ki(0.02f);
   line_pid.set_kd(0.12f);
@@ -176,21 +156,6 @@ int main() {
   // Declare and start Timer outside the main loop
   static Timer loop_timer;
   loop_timer.start();
-
-  // Turnaround task state (encoder-based 180 turn + settle hold)
-  bool turn_active = false;
-  bool turn_pre_hold = false;
-  bool turn_settling = false;
-  int turn_start_p1 = 0;
-  int turn_start_p2 = 0;
-  static constexpr int TURN_TARGET_PULSE = (ENCODER_PPR * 43) / 20; // ~2.15x PPR, add a bit more turn from ~170deg
-  static constexpr float TURN_PWM_CMD = 0.24f; // slightly faster turn
-  static constexpr float TURN_TIMEOUT_S = 4.0f; // Safety timeout while turning
-  static constexpr float TURN_PRE_HOLD_TIME_S = 1.2f; // freeze before turn starts
-  static constexpr float TURN_SETTLE_TIME_S = 1.5f; // hold still before re-entering tracking
-  float turn_elapsed_s = 0.0f;
-  float turn_pre_hold_elapsed_s = 0.0f;
-  float turn_settle_elapsed_s = 0.0f;
 
   while(1) {
     auto start_race = [&]() {
@@ -218,12 +183,10 @@ int main() {
             task = TASK2;
         }
         else if (task == TASK2) {
-            // State 2: TASK 1 -> RACE READY (Prepare for start)
+            // TASK2 -> RACE READY
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_running = false;
-            turn_active = false;
-            turn_pre_hold = false;
-            turn_settling = false;
+            turn180.reset();
             race_turn_req = false;
             line_follower.reset();
             task = RACE;
@@ -236,9 +199,7 @@ int main() {
             // State 4: RACE RUN -> IDLE (Emergency stop, return to start)
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_running = false;
-            turn_active = false;
-            turn_pre_hold = false;
-            turn_settling = false;
+            turn180.reset();
             race_turn_req = false;
             line_follower.reset();
             task = IDLE;
@@ -263,9 +224,7 @@ int main() {
           printed = true;
         }
         
-        motor1.set_pwm_command(0.0f);
-        motor2.set_pwm_command(0.0f);
-        
+        motors_pwm_zero();
         ThisThread::sleep_for(50ms);
       break;
 
@@ -276,13 +235,8 @@ int main() {
         }
         
         // Calculate the real dt for this round (including printing and execution time)
-        float actual_dt = std::chrono::duration<float>(loop_timer.elapsed_time()).count();
-        loop_timer.reset(); 
-        
-        // Protection: If entering the loop for the first time or stuttering for too long, force to ideal value to prevent integral explosion
-        if (actual_dt > 0.1f || actual_dt <= 0.0f) {
-            actual_dt = 0.05f; 
-        }
+        float actual_dt = clamp_loop_dt(std::chrono::duration<float>(loop_timer.elapsed_time()).count());
+        loop_timer.reset();
         
         // 1. SENSE: Pass in the real dt to calculate speed
         motor1.update_speed(actual_dt);
@@ -337,8 +291,7 @@ int main() {
                         sens_read[3], sens_read[4], sens_read[5]);
         }
 
-        motor1.set_pwm_command(0.0f);
-        motor2.set_pwm_command(0.0f);
+        motors_pwm_zero();
         ThisThread::sleep_for(50ms);
       }
       break;
@@ -349,27 +302,21 @@ int main() {
           dual_printf("Speed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
           dual_printf("Front sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
           dual_printf("Push JS_FIRE (Center) or send 'GO' via BLE to START.\n");
-          dual_printf("During RUN, send 'TURN' via BLE for encoder-based 180 deg turnaround.\n");
+          dual_printf("During RUN, BLE 'TURN': 1s calm, encoder 180, 1s calm, sensor align, 1s calm, then track.\n");
           printed = true;
         }
         
-        float actual_dt = std::chrono::duration<float>(loop_timer.elapsed_time()).count();
-        loop_timer.reset(); 
-        
-        // Safety protection
-        if (actual_dt > 0.1f || actual_dt <= 0.0f) actual_dt = 0.05f; 
+        float actual_dt = clamp_loop_dt(std::chrono::duration<float>(loop_timer.elapsed_time()).count());
+        loop_timer.reset();
         
         motor1.update_speed(actual_dt);
         motor2.update_speed(actual_dt);
         
         // Phase A: READY (Standby Menu)
         if (!race_running) {
-            motor1.set_pwm_command(0.0f);
-            motor2.set_pwm_command(0.0f);
-            turn_active = false;
-            turn_pre_hold = false;
-            turn_settling = false;
-            
+            motors_pwm_zero();
+            turn180.reset();
+
             static int p_cnt = 0;
             if (++p_cnt >= 20) { // Print status every 1 second
                 p_cnt = 0;
@@ -379,105 +326,7 @@ int main() {
             break; // Skip control logic until race starts
         }
 
-        // Turnaround trigger: immediately freeze first, then start in-place turning.
-        if (race_turn_req && !turn_active && !turn_settling && !turn_pre_hold) {
-            turn_pre_hold = true;
-            turn_settling = false;
-            turn_elapsed_s = 0.0f;
-            turn_pre_hold_elapsed_s = 0.0f;
-            turn_settle_elapsed_s = 0.0f;
-            turn_start_p1 = motor1.get_raw_pulses();
-            turn_start_p2 = motor2.get_raw_pulses();
-            line_pid.reset();
-            m1_pid.reset();
-            m2_pid.reset();
-            race_turn_req = false; // latch once
-            dual_printf("\r\n[TURN] Freeze before turn for %.1fs.\n", TURN_PRE_HOLD_TIME_S);
-        }
-
-        // Pre-turn hold phase: keep still to settle before turning.
-        if (turn_pre_hold) {
-            turn_pre_hold_elapsed_s += actual_dt;
-            motor1.set_pwm_command(0.0f);
-            motor2.set_pwm_command(0.0f);
-            if (turn_pre_hold_elapsed_s >= TURN_PRE_HOLD_TIME_S) {
-                turn_pre_hold = false;
-                turn_active = true;
-                turn_elapsed_s = 0.0f;
-                turn_start_p1 = motor1.get_raw_pulses();
-                turn_start_p2 = motor2.get_raw_pulses();
-                dual_printf("\r\n[TURN] Encoder 180 turn start. Target(avg): %d | PWM: %.2f\n",
-                            TURN_TARGET_PULSE, TURN_PWM_CMD);
-            } else {
-                static int p_pre = 0;
-                if (++p_pre >= 5) {
-                    p_pre = 0;
-                    dual_printf("\r[TURN] pre-hold... %.2f/%.2fs   ", turn_pre_hold_elapsed_s, TURN_PRE_HOLD_TIME_S);
-                }
-            }
-            ThisThread::sleep_for(50ms);
-            break;
-        }
-
-        // In-place turn phase: no line-following control while turning.
-        if (turn_active) {
-            turn_elapsed_s += actual_dt;
-            int d1 = abs(motor1.get_raw_pulses() - turn_start_p1);
-            int d2 = abs(motor2.get_raw_pulses() - turn_start_p2);
-            int d_avg = (d1 + d2) / 2;
-
-            // Pure in-place differential turn: one wheel backward, the other forward.
-            motor1.set_pwm_command(-TURN_PWM_CMD);
-            motor2.set_pwm_command(TURN_PWM_CMD);
-
-            static int p_turn = 0;
-            if (++p_turn >= 5) { // Print every ~250ms
-                p_turn = 0;
-                dual_printf("\r[TURN] p1:%d p2:%d avg:%d / target:%d t:%.2fs   ",
-                            d1, d2, d_avg, TURN_TARGET_PULSE, turn_elapsed_s);
-            }
-
-            if (d_avg >= TURN_TARGET_PULSE || turn_elapsed_s >= TURN_TIMEOUT_S) {
-                turn_active = false;
-                motor1.set_pwm_command(0.0f);
-                motor2.set_pwm_command(0.0f);
-                line_pid.reset();
-                m1_pid.reset();
-                m2_pid.reset();
-                if (turn_elapsed_s >= TURN_TIMEOUT_S) {
-                    turn_settling = false;
-                    dual_printf("\r\n[TURN] Timeout stop. Resume race process.\n");
-                } else {
-                    turn_settling = true;
-                    turn_settle_elapsed_s = 0.0f;
-                    dual_printf("\r\n[TURN] 180 reached. Enter settle hold for %.1fs.\n", TURN_SETTLE_TIME_S);
-                }
-            }
-
-            ThisThread::sleep_for(50ms);
-            break; // Skip normal line-following control while turning
-        }
-
-        // Post-turn settle phase: keep still to let chassis/sensors stabilize.
-        if (turn_settling) {
-            turn_settle_elapsed_s += actual_dt;
-            motor1.set_pwm_command(0.0f);
-            motor2.set_pwm_command(0.0f);
-            if (turn_settle_elapsed_s >= TURN_SETTLE_TIME_S) {
-                turn_settling = false;
-                line_follower.reset();
-                lsensor.reset_filter();
-                line_pid.reset();
-                m1_pid.reset();
-                m2_pid.reset();
-                dual_printf("\r\n[TURN] Settle done. Resume line-following.\n");
-            } else {
-                static int p_settle = 0;
-                if (++p_settle >= 5) {
-                    p_settle = 0;
-                    dual_printf("\r[TURN] settling... %.2f/%.2fs   ", turn_settle_elapsed_s, TURN_SETTLE_TIME_S);
-                }
-            }
+        if (turn180.step_while_racing(actual_dt)) {
             ThisThread::sleep_for(50ms);
             break;
         }
@@ -490,14 +339,10 @@ int main() {
         
         // Kinematic solution for differential drive (inverted mapping for current chassis wiring/orientation)
         // Target: Left wheel (v1) = Base + Correction, Right wheel (v2) = Base - Correction
-        float target_v1 = race_v_base + steer_correction; // Left
-        float target_v2 = race_v_base - steer_correction; // Right
-        
-        // Physical limits
-        if (target_v1 < 0.0f) target_v1 = 0.0f;
-        if (target_v1 > MAX_SPEED) target_v1 = MAX_SPEED;
-        if (target_v2 < 0.0f) target_v2 = 0.0f;
-        if (target_v2 > MAX_SPEED) target_v2 = MAX_SPEED;
+        float target_v1 = race_v_base + steer_correction;
+        float target_v2 = race_v_base - steer_correction;
+        clamp_speed01(target_v1);
+        clamp_speed01(target_v2);
 
         // Inner loop: Speed tracking
         float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);

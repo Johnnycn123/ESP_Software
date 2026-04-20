@@ -30,9 +30,46 @@ constexpr int M2_FWD  = 1;
 constexpr int M2_BACK = 0;
 
 // Motor parameters
-constexpr float WHEEL_RADIUS = 0.036f;     ///< Wheel radius in meters
+constexpr float WHEEL_RADIUS = 0.036f;     ///< Wheel radius in meters (Ø72 mm drive wheel)
+/** Distance between left/right drive wheel ground contact points (m). Nominal ~140–150 mm; tune to tape measure. */
+constexpr float ROBOT_TRACK_WIDTH_M = 0.145f;
 constexpr int   ENCODER_PPR  = 256;        ///< Encoder pulses per revolution (CPR/4 for QEI)
 constexpr int   PWM_PERIOD_US = 50;        ///< PWM period in microseconds (20 kHz)
+
+/*
+ * --- BLE 180° in-place turn: kinematic pulse count (reference only) ---
+ *
+ * Model: symmetric differential drive, pivot at the midpoint between the two drive wheels (track width W [m],
+ * wheel rolling radius R [m]). One wheel commanded forward, the other backward with equal magnitude; body
+ * yaw Δθ = π rad (180°).
+ *
+ *   (1) Arc length traced by each wheel contact (half the track sweeps a semicircle):
+ *         s = (W / 2) · Δθ = (W / 2) · π
+ *
+ *   (2) Wheel rotation in revolutions (circumference 2πR):
+ *         n = s / (2πR) = (W/2)·π / (2πR) = W / (4R)
+ *
+ *   (3) Encoder pulse count per wheel (PPR = pulses per full wheel revolution, must match QEI/getPulses()):
+ *         N_kin = PPR · n = PPR · W / (4R)
+ *
+ * Implemented as TURN_180_KINEMATIC_PULSES below (e.g. PPR=256, W=0.145 m, R=0.036 m → N_kin ≈ 258).
+ *
+ * --- Mismatch with measured / legacy stop count (needs further optimization) ---
+ *
+ * Firmware uses TURN_180_TARGET_PULSES = (ENCODER_PPR * 43) / 20 for the BLE turn stop condition because field
+ * tests matched ~180° body rotation on this chassis. That value (~550) is much larger than N_kin (~258), so the
+ * ideal kinematic model does not match reality. Likely contributors: wheel slip during spot turn, actual turn
+ * center vs geometric mid-track, uneven friction, and/or ENCODER_PPR not matching true pulses per revolution from
+ * getPulses(). Do not treat N_kin as calibrated until encoder rev tests and pivot geometry are validated; closing
+ * this gap (sensor fusion, gyro, or empirical calibration) is follow-on work.
+ */
+constexpr float TURN_180_KINEMATIC_PULSES =
+    (static_cast<float>(ENCODER_PPR) * ROBOT_TRACK_WIDTH_M) / (4.0f * WHEEL_RADIUS);
+/** Empirical stop pulse count used by application (legacy); see block comment above vs TURN_180_KINEMATIC_PULSES. */
+constexpr int TURN_180_TARGET_PULSES = (ENCODER_PPR * 43) / 20;
+/** Ratio empirical / kinematic; documents how far the simple model is from field behavior (not a control gain). */
+constexpr float TURN_180_FIELD_GAIN =
+    static_cast<float>(TURN_180_TARGET_PULSES) / TURN_180_KINEMATIC_PULSES;
 
 class Motor {
 private:
