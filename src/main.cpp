@@ -78,6 +78,12 @@ LineFollowerConfig line_cfg;
 LineFollower line_follower(line_pid, line_cfg);
 Turn180Controller turn180(motor1, motor2, line_pid, m1_pid, m2_pid, line_follower, lsensor, race_turn_req);
 
+void cease(void) {
+  motor1.set_pwm_command(0.0f);
+  motor2.set_pwm_command(0.0f);  
+  task_switch_req = 1; 
+}
+
 // Mutex to protect serial write operations
 static Mutex serial_mutex;
 
@@ -299,10 +305,10 @@ int main() {
       case RACE: {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
-          dual_printf("Speed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
-          dual_printf("Front sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
-          dual_printf("Push JS_FIRE (Center) or send 'GO' via BLE to START.\n");
-          dual_printf("During RUN, BLE 'TURN': 1s calm, encoder 180, 1s calm, sensor align, 1s calm, then track.\n");
+          dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
+          dual_printf("\rFront sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
+          dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
+          dual_printf("\rDuring RUN, BLE 'TURN': 1s calm, encoder 180, 1s calm, sensor align, 1s calm, then track.\n");
           printed = true;
         }
         
