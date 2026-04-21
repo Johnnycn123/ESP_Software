@@ -38,12 +38,10 @@ private:
   float phase_t_{0.0f};
   int start_p1_{0};
   int start_p2_{0};
-  int tick_{0};
 
   static constexpr float kPwmCmd = 0.24f;
   static constexpr float kTimeoutS = 4.0f;
   static constexpr float kCalmS = 0.5f;
-  static constexpr int kPrintEvery = 5;
 };
 
 #endif

@@ -9,7 +9,6 @@ Turn180Controller::Turn180Controller(Motor& m1, Motor& m2, PIDController& line_p
 void Turn180Controller::reset() noexcept {
   phase_ = Phase::Idle;
   phase_t_ = 0.0f;
-  tick_ = 0;
 }
 
 bool Turn180Controller::step_while_racing(float actual_dt) noexcept {
@@ -18,9 +17,6 @@ bool Turn180Controller::step_while_racing(float actual_dt) noexcept {
   if (race_turn_req_ && phase_ == Phase::Idle) {
     phase_ = Phase::PreHold;
     phase_t_ = 0.0f;
-    tick_ = 0;
-    start_p1_ = m1_.get_raw_pulses();
-    start_p2_ = m2_.get_raw_pulses();
     halt_pids();
     race_turn_req_ = false;
   }
@@ -35,7 +31,6 @@ bool Turn180Controller::step_while_racing(float actual_dt) noexcept {
       if (phase_t_ >= kCalmS) {
         phase_ = Phase::Turn;
         phase_t_ = 0.0f;
-        tick_ = 0;
         start_p1_ = m1_.get_raw_pulses();
         start_p2_ = m2_.get_raw_pulses();
       }
@@ -53,7 +48,6 @@ bool Turn180Controller::step_while_racing(float actual_dt) noexcept {
         halt_pids();
         phase_ = Phase::PostTurnCalm;
         phase_t_ = 0.0f;
-        tick_ = 0;
       }
       return true;
     }
