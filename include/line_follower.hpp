@@ -8,6 +8,7 @@ struct LineFollowerConfig {
   bool valid_front[5] = {false, true, true, true, false};
   float track_threshold = 0.16f;
   float center_deadband = 0.06f;    // ignore tiny residual error near center
+  float differentiation_threshold = 0.05f;
 };
 
 struct LineFollowOutput {

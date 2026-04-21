@@ -27,26 +27,25 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
   int sens_no;
   for (int i = 0; i < 5; ++i) {
     if (!cfg_.valid_front[i]) {
-      ++sen_no;
+      ++sens_no;
       continue;
     }
     const float v = sensors[i];
     weighted_sum += v * cfg_.front_weights[i];
     confidence_sum += v;
   }
-  float average = confidence_sum / sen_no;
+  float average = confidence_sum / sens_no;
 
   int all_the_same = 0;
   for (int i = 0; i < 5; ++i) {
     if (!cfg_.valid_front[i]) {
-      ++sen_no;
       continue;
     }
-    if (fabs(sensors[i]-average) < differentiation_threshold) 
+    if (fabs(sensors[i]-average) < cfg_.differentiation_threshold) 
       all_the_same++;
   }
   if (all_the_same >= 3) {
-   stopper.attach(cease, 0.2f); 
+   stopper.attach(cease, 50ms); 
   }
 
   out.confidence = confidence_sum;
@@ -56,7 +55,7 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
     out.steer = 0.0f;
     line_pid_.reset();
     out.last_seen_side = last_seen_side_;
-    stopper.attach(cease, 0.2f); 
+    stopper.attach(cease, 50ms); 
     return out;
   }
 
