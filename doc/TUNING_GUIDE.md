@@ -124,27 +124,23 @@ Procedure:
    - too high can cause drift/over-correction
 
 Behavior notes:
-- There is **no** separate lost-line recovery state: if confidence drops below
-  `track_threshold`, steering is zeroed and the outer PID is reset until the line
-  returns. Tune `track_threshold`, speed, and sensor calibration if the robot
-  leaves the line often.
+- There is **no** separate lost-line recovery state. If the robot leaves the line often,
+  tune speed and sensor calibration first.
 
 Part D - Turnaround Workflow (`TURN`)
 -------------------------------------
 `TURN` in `RACE RUN` runs `Turn180Controller` (`include/turn_180.hpp`):
 
-1. 1 s calm (motors off)
+1. 0.5 s calm (motors off)
 2. Encoder-based in-place turn (`TURN_180_TARGET_PULSES` in `motor.hpp`; kinematic notes there)
-3. 1 s calm
-4. Line-align in place: differential speed targets from `LineFollower`, inner PIDs
-5. 1 s calm, then filters/PIDs reset and normal tracking resumes
+3. 0.5 s calm, then normal tracking resumes
 
 Tunable in code (not BLE):
-- `kPwmCmd`, calm durations, `kAlignTimeoutS`, `kAlignCenterHoldS`, `kAlignMaxSpeedMps` in `turn_180.hpp`
+- `kPwmCmd` and calm durations in `turn_180.hpp`
 
 If turn quality is poor:
 - adjust empirical pulse target / wheel geometry notes in `motor.hpp`
-- reduce `kPwmCmd` or align speed cap for gentler motion
+- reduce `kPwmCmd` for gentler motion
 
 Troubleshooting
 ---------------

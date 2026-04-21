@@ -50,15 +50,14 @@ This document summarizes the purpose and key behavior of project-specific header
 
 ### Behavior summary
 - configurable weights and validity mask (front control: **S2/S3/S4** in default `main` config)
-- if `confidence < track_threshold`: `steer = 0`, outer PID reset (no lost-line sweep)
 - center deadband zeros steer and resets outer PID to limit hunting
-- `get_config()` returns the active config copy (used e.g. by `Turn180Controller` line-align exit checks)
+- `get_config()` returns the active config copy
 
 ## 4. `turn_180.hpp`
 
-`Turn180Controller` implements the BLE `TURN` state machine during `RACE RUN`: calm, encoder turn, calm, closed-loop line-align, calm, then hand back to `main`.
+`Turn180Controller` implements the BLE `TURN` state machine during `RACE RUN`: calm, encoder turn, calm, then hand back to `main`.
 
-- Depends on `Motor`, `PIDController` (line + inner), `LineFollower`, `lsensor`, and `race_turn_req`.
+- Depends on `Motor`, `PIDController` (line + inner), and `race_turn_req`.
 - Implementation: `src/turn_180.cpp`.
 
 ## 5. `lsens.hpp`

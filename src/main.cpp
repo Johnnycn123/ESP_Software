@@ -76,7 +76,7 @@ BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base, race_go_req, rac
 // --- Race Global State ---
 LineFollowerConfig line_cfg;
 LineFollower line_follower(line_pid, line_cfg);
-Turn180Controller turn180(motor1, motor2, line_pid, m1_pid, m2_pid, line_follower, lsensor, race_turn_req);
+Turn180Controller turn180(motor1, motor2, line_pid, m1_pid, m2_pid, race_turn_req);
 
 void cease(void) {
   motor1.set_pwm_command(0.0f);
@@ -131,7 +131,6 @@ int main() {
   line_cfg.front_weights[2] = 0.0f;
   line_cfg.front_weights[3] = 1.0f;
   line_cfg.front_weights[4] = 0.0f;
-  line_cfg.track_threshold = 0.16f;
   line_cfg.center_deadband = 0.028f;
   line_follower.set_config(line_cfg);
 
@@ -308,7 +307,7 @@ int main() {
           dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
           dual_printf("\rFront sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
-          dual_printf("\rDuring RUN, BLE 'TURN': 1s calm, encoder 180, 1s calm, sensor align, 1s calm, then track.\n");
+          dual_printf("\rDuring RUN, BLE 'TURN': 0.5s calm, encoder 180, 0.5s calm, then track.\n");
           printed = true;
         }
         
@@ -353,6 +352,8 @@ int main() {
         // Inner loop: Speed tracking
         float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);
         float u2 = m2_pid.update(target_v2, motor2.get_speed_mps(), actual_dt);
+        if (u1 < 0.0f) u1 = 0.0f;
+        if (u2 < 0.0f) u2 = 0.0f;
         
         motor1.set_pwm_command(u1);
         motor2.set_pwm_command(u2);
