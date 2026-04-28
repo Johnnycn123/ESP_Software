@@ -120,17 +120,17 @@ void isr_toggle_state(void) {
 int main() {
   ThisThread::sleep_for(200ms);
 
-  // S1 + S5 disabled in line-following pipeline; only S2,S3,S4 are used.
-  line_cfg.valid_front[0] = false;
+  // remove superfluous configuration 
+  line_cfg.valid_front[0] = true;
   line_cfg.valid_front[1] = true;
   line_cfg.valid_front[2] = true;
   line_cfg.valid_front[3] = true;
-  line_cfg.valid_front[4] = false;
-  line_cfg.front_weights[0] = 0.0f;
+  line_cfg.valid_front[4] = true;
+  line_cfg.front_weights[0] = -1.5f;
   line_cfg.front_weights[1] = -1.0f;
   line_cfg.front_weights[2] = 0.0f;
   line_cfg.front_weights[3] = 1.0f;
-  line_cfg.front_weights[4] = 0.0f;
+  line_cfg.front_weights[4] = 1.5f;
   line_cfg.center_deadband = 0.028f;
   line_follower.set_config(line_cfg);
 
@@ -144,9 +144,9 @@ int main() {
   lsensor.set_lpf_alpha(0.32f); // faster response with acceptable smoothing
   // Sensor black/white calibration table (example values, should be fine-tuned on real track).
   for (int i = 0; i < 6; ++i) lsensor.set_calibration(i, 0.93f, 0.06f);
-  line_pid.set_kp(1.55f);
+  line_pid.set_kp(1.00f);
   line_pid.set_ki(0.02f);
-  line_pid.set_kd(0.12f);
+  line_pid.set_kd(0.50f);
   line_pid.set_derivative_limit(3.0f);
   line_pid.set_integral_limit(1.0f);
   line_pid.set_anti_windup(true);
@@ -172,6 +172,7 @@ int main() {
         printed = true;       // Prevent printing the READY menu immediately
     };
 
+    // change to switch 
     // 1. Handle Interrupt Requests (Execute in safe context)
     if (task_switch_req) {
         task_switch_req = false; // Clear flag
