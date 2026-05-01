@@ -1,5 +1,4 @@
 #include "line_follower.hpp"
-#include "mbed.h"
 
 #include <cmath>
 
@@ -12,10 +11,6 @@ void LineFollower::reset() noexcept {
   line_pid_.reset();
 }
 
-extern void cease(void);
-
-Timeout stopper;
-
 LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept {
   (void)sensors[5];
 
@@ -24,28 +19,13 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
 
   float weighted_sum = 0.0f;
   float confidence_sum = 0.0f;
-  int sens_no = 0;
   for (int i = 0; i < 5; ++i) {
     if (!cfg_.valid_front[i]) {
       continue;
     }
-    ++sens_no;
     const float v = sensors[i];
     weighted_sum += v * cfg_.front_weights[i];
     confidence_sum += v;
-  }
-  float average = (sens_no > 0) ? (confidence_sum / sens_no) : 0.0f;
-
-  int all_the_same = 0;
-  for (int i = 0; i < 5; ++i) {
-    if (!cfg_.valid_front[i]) {
-      continue;
-    }
-    if (fabs(sensors[i]-average) < cfg_.differentiation_threshold) 
-      all_the_same++;
-  }
-  if (all_the_same >= 3) {
-   stopper.attach(cease, 50ms); 
   }
 
   out.confidence = confidence_sum;
@@ -63,14 +43,11 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
     last_seen_side_ = -1;
   }
 
-  if ((last_line_pos_ < 0.0f && out.line_pos >= 0.0f) || (last_line_pos_ > 0.0f && out.line_pos <= 0.0f)) {
-    line_pid_.reset();
-  }
   last_line_pos_ = out.line_pos;
 
   if (fabs(out.line_pos) <= cfg_.center_deadband) {
     out.steer = 0.0f;
-    line_pid_.reset();
+    line_pid_.reset_integral_only();
   } else {
     out.steer = line_pid_.update(0.0f, out.line_pos, dt);
   }

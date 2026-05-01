@@ -57,13 +57,18 @@ inline void apply_pid_options(PIDController& pid, const tuning::PidControllerCon
   pid.set_anti_windup(cfg.anti_windup);
 }
 
-inline float clamp_loop_dt(float dt) { return (dt > 0.1f || dt <= 0.0f) ? 0.05f : dt; }
+inline float clamp_loop_dt(float dt) { return (dt > 0.1f || dt <= 0.0f) ? 0.005f : dt; }
 inline void motors_pwm_zero() {
   motor1.set_pwm_command(0.0f);
   motor2.set_pwm_command(0.0f);
 }
 inline void clamp_speed01(float& v) {
   if (v < 0.0f) v = 0.0f;
+  else if (v > MAX_SPEED) v = MAX_SPEED;
+}
+// Signed clamp: allow inner wheel to brake/reverse during sharp turns.
+inline void clamp_speed_signed(float& v) {
+  if (v < -MAX_SPEED) v = -MAX_SPEED;
   else if (v > MAX_SPEED) v = MAX_SPEED;
 }
 }  // namespace
@@ -368,33 +373,33 @@ int main() {
         lsensor.read_processed_all(sens_read, 0);
         LineFollowOutput lf = line_follower.update(sens_read, actual_dt);
         float steer_correction = lf.steer;
-        
-        // Kinematic solution for differential drive (inverted mapping for current chassis wiring/orientation)
-        // Target: Left wheel (v1) = Base + Correction, Right wheel (v2) = Base - Correction
-        float target_v1 = runtime_tuning.race_base_speed + steer_correction;
-        float target_v2 = runtime_tuning.race_base_speed - steer_correction;
-        clamp_speed01(target_v1);
-        clamp_speed01(target_v2);
 
-        // Inner loop: Speed tracking
+        // Differential-drive mapping: scale steer by kSteerGain so it shares units (m/s) with base speed.
+        // Allow inner wheel to brake/reverse on sharp turns to avoid the chassis being "pushed sideways".
+        float diff = steer_correction * tuning::kSteerGain;
+        float target_v1 = runtime_tuning.race_base_speed + diff;
+        float target_v2 = runtime_tuning.race_base_speed - diff;
+        clamp_speed_signed(target_v1);
+        clamp_speed_signed(target_v2);
+
+        // Inner loop: Speed tracking (signed; negative target -> reverse).
         float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);
         float u2 = m2_pid.update(target_v2, motor2.get_speed_mps(), actual_dt);
-        if (u1 < 0.0f) u1 = 0.0f;
-        if (u2 < 0.0f) u2 = 0.0f;
-        
+
         motor1.set_pwm_command(u1);
         motor2.set_pwm_command(u2);
 
-        // Telemetry
+        // Telemetry: throttle by elapsed wall time so it works across loop-rate changes.
         static int p_cnt = 0;
-        if (++p_cnt >= 10) {
+        const int kPrintEvery = (tuning::kRaceTelemetryMs / tuning::kRaceLoopPeriodMs);
+        if (++p_cnt >= kPrintEvery) {
             p_cnt = 0;
             dual_printf("\r[RUN][S1-S5] Pos:%.2f Corr:%.2f Conf:%.2f Side:%d | V(%.2f, %.2f) | S6:%.2f   ",
                    lf.line_pos, steer_correction, lf.confidence, lf.last_seen_side,
                    motor1.get_speed_mps(), motor2.get_speed_mps(), sens_read[5]);
         }
 
-        ThisThread::sleep_for(50ms);
+        ThisThread::sleep_for(std::chrono::milliseconds(tuning::kRaceLoopPeriodMs));
       }
       break;
 

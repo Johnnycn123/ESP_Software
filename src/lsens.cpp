@@ -86,9 +86,8 @@ int lsens::read_all(float *buff, int offs) noexcept {
     printf("\r[ERROR]: Null input buffer for sensor read\n");
     return -1;
   }
-  int i = 0;
-  for (const auto& sensor : sensors) {
-    buff[(i++) + offs] = sensor->read();
+  for (int i = 0; i < 6; i++) {
+    buff[i] = sensors[i]->read();
   }
   return 0;
 }
