@@ -58,7 +58,7 @@ static constexpr PidControllerConfig kRightSpeedPid = {
 };
 
 static constexpr PidControllerConfig kLinePid = {
-    {1.55f, 0.02f, 0.12f},
+    {1.00f, 0.02f, 0.50f},
     -0.8f,
     0.8f,
     3.0f,
@@ -67,8 +67,8 @@ static constexpr PidControllerConfig kLinePid = {
 };
 
 static constexpr LineFollowerConfig kLineFollower = {
-    {0.0f, -1.0f, 0.0f, 1.0f, 0.0f},
-    {false, true, true, true, false},
+    {-1.5f, -1.0f, 0.0f, 1.0f, 1.5f},
+    {true, true, true, true, true},
     0.028f,
     0.05f,
 };

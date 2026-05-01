@@ -50,7 +50,7 @@ This document summarizes the purpose and key behavior of project-specific header
   - `line_pos`, `steer`, `confidence`, `last_seen_side`
 
 ### Behavior summary
-- configurable weights and validity mask (front control: **S2/S3/S4** in `include/tuning_config.hpp`)
+- configurable weights and validity mask (front control: **S1/S2/S3/S4/S5** in `include/tuning_config.hpp`)
 - center deadband zeros steer and resets outer PID to limit hunting
 - `get_config()` returns the active config copy
 

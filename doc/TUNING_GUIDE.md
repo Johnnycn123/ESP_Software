@@ -40,7 +40,7 @@ Example (TASK1):
 
 Example (RACE RUN):
 ```
-[RUN][S2S3S4] Pos:0.12 Corr:0.08 Conf:0.41 Side:1 | V(0.50, 0.49) | S6:0.12
+[RUN][S1-S5] Pos:0.12 Corr:0.08 Conf:0.41 Side:1 | V(0.50, 0.49) | S6:0.12
 ```
 
 - `Pos` = line position estimate
@@ -96,7 +96,7 @@ Goal: verify normalized sensor quality before line tuning.
 Procedure:
 1. Enter `TASK2` mode.
 2. Observe `Norm S1..S6` while moving robot over black/white regions.
-3. Confirm active front control channels (S2/S3/S4) show clear contrast.
+3. Confirm active front control channels (S1/S2/S3/S4/S5) show clear contrast.
 4. S6 is optional for future use; it does not affect the current follower.
 
 If values are noisy or compressed:
@@ -109,7 +109,7 @@ Part C - Outer Loop Tuning (RACE)
 Goal: stable steering without zig-zag or delayed correction.
 
 Current runtime defaults:
-- `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
+- `Kp=1.00`, `Ki=0.02`, `Kd=0.50`
 - stored in `include/tuning_config.hpp` (`kLinePid`)
 
 Procedure:

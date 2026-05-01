@@ -72,7 +72,7 @@ Press `JS_FIRE` to cycle:
 - `RV:x.x` can change base speed before/during run
 
 #### RUN
-- `LineFollower` computes steering from front sensor confidence (control uses **S2/S3/S4**; S1/S5 masked out)
+- `LineFollower` computes steering from front sensor confidence (control uses **S1/S2/S3/S4/S5**)
 - **S6 is read and shown in telemetry but not used for steering** (reserved / debug)
 - inner wheel-speed PIDs output **signed PWM [-1, 1]** (reverse/brake allowed)
 - speed loop tracks:
@@ -120,7 +120,7 @@ Default boot parameters live in `include/tuning_config.hpp`; BLE commands update
   - `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
   - output limits **-1.0 .. 1.0** (normalized PWM)
 - Outer PID:
-  - `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
+  - `Kp=1.00`, `Ki=0.02`, `Kd=0.50`
   - derivative limit `3.0`, integral limit `1.0`, anti-windup enabled
 - default race base speed `0.5` m/s
 - `MAX_SPEED = 1.2` m/s

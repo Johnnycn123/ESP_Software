@@ -197,6 +197,7 @@ int main() {
         printed = true;       // Prevent printing the READY menu immediately
     };
 
+    // change to switch
     // 1. Handle Interrupt Requests (Execute in safe context)
     if (task_switch_req) {
         task_switch_req = false; // Clear flag
@@ -331,7 +332,7 @@ int main() {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
           dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", runtime_tuning.race_base_speed);
-          dual_printf("\rFront sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
+          dual_printf("\rFront sensors in control: S1,S2,S3,S4,S5 (S6 unused).\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
           dual_printf("\rDuring RUN, BLE 'TURN': 0.5s calm, encoder 180, 0.5s calm, then track.\n");
           printed = true;
@@ -388,7 +389,7 @@ int main() {
         static int p_cnt = 0;
         if (++p_cnt >= 10) {
             p_cnt = 0;
-            dual_printf("\r[RUN][S2S3S4] Pos:%.2f Corr:%.2f Conf:%.2f Side:%d | V(%.2f, %.2f) | S6:%.2f   ",
+            dual_printf("\r[RUN][S1-S5] Pos:%.2f Corr:%.2f Conf:%.2f Side:%d | V(%.2f, %.2f) | S6:%.2f   ",
                    lf.line_pos, steer_correction, lf.confidence, lf.last_seen_side,
                    motor1.get_speed_mps(), motor2.get_speed_mps(), sens_read[5]);
         }
