@@ -40,8 +40,10 @@ public:
   void set_lpf_alpha(float alpha) noexcept;
   int read_processed_all(float *norm_filtered_buff, int offs) noexcept;
   void reset_filter() noexcept;
-  void enable(int sel = 0) noexcept;
-  void disable(int sel = 0) noexcept;
+  void enable_power_group(int group = 0) noexcept;
+  void disable_power_group(int group = 0) noexcept;
+  void enable(int group = 0) noexcept { enable_power_group(group); }
+  void disable(int group = 0) noexcept { disable_power_group(group); }
 
 };
 

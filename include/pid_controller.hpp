@@ -11,7 +11,8 @@ public:
           integral_(0.0f), prev_error_(0.0f), integral_limit_(0.0f),
           derivative_limit_(1e6f), anti_windup_enabled_(true) {}
 
-    // Bluetooth configuration interface
+    // Runtime configuration interface
+    void set_gains(float kp, float ki, float kd) { kp_ = kp; ki_ = ki; kd_ = kd; reset(); }
     void set_kp(float kp) { kp_ = kp; reset(); }
     void set_ki(float ki) { ki_ = ki; reset(); }
     void set_kd(float kd) { kd_ = kd; reset(); }

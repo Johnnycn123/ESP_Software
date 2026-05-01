@@ -76,8 +76,8 @@ Press `JS_FIRE` to cycle:
 - **S6 is read and shown in telemetry but not used for steering** (reserved / debug)
 - inner wheel-speed PIDs output **signed PWM [-1, 1]** (reverse/brake allowed)
 - speed loop tracks:
-  - `target_v1 = race_v_base + steer`
-  - `target_v2 = race_v_base - steer`
+- `target_v1 = runtime_tuning.race_base_speed + steer`
+- `target_v2 = runtime_tuning.race_base_speed - steer`
 - per-wheel targets clamped to `[0, MAX_SPEED]` before the inner loop
 
 #### TURN sub-flow (BLE `TURN`, only while `RACE RUN`)
@@ -114,13 +114,15 @@ Notes:
 
 ## 6. Current default parameters (from code)
 
+Default boot parameters live in `include/tuning_config.hpp`; BLE commands update runtime tuning until reset.
+
 - Inner PID (`m1_pid`, `m2_pid`):
   - `Kp=0.5`, `Ki=1.0`, `Kd=0.0`
   - output limits **-1.0 .. 1.0** (normalized PWM)
-- Outer PID runtime-tuned in `main.cpp`:
+- Outer PID:
   - `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
   - derivative limit `3.0`, integral limit `1.0`, anti-windup enabled
-- `race_v_base = 0.5` m/s
+- default race base speed `0.5` m/s
 - `MAX_SPEED = 1.2` m/s
 
 ---

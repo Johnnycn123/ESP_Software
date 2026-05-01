@@ -101,7 +101,7 @@ Procedure:
 
 If values are noisy or compressed:
 - re-check sensor height/angle
-- update calibration in `main.cpp` (`lsensor.set_calibration` loop)
+- update default calibration in `include/tuning_config.hpp` (`kSensorProcessing`)
 - reduce speed for first race tests
 
 Part C - Outer Loop Tuning (RACE)
@@ -110,6 +110,7 @@ Goal: stable steering without zig-zag or delayed correction.
 
 Current runtime defaults:
 - `Kp=1.55`, `Ki=0.02`, `Kd=0.12`
+- stored in `include/tuning_config.hpp` (`kLinePid`)
 
 Procedure:
 1. Set safe base speed (for example `RV:0.30` to `RV:0.45`).

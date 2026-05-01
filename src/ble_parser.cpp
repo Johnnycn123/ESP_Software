@@ -28,35 +28,41 @@ void BleParser::process() {
           if (std::isfinite(val) && val >= 0.0f && val < 50.0f) {
             if (rx_buffer_[0] == 'I') {
               if (rx_buffer_[1] == 'P') {
-                m1_pid_.set_kp(val);
-                m2_pid_.set_kp(val);
+                tuning_.left_speed_gains.kp = val;
+                tuning_.right_speed_gains.kp = val;
+                tuning_.speed_gains_dirty = true;
                 dual_printf("\r\n[BLE] INNER Kp Update: %.2f\n", val);
               } else if (rx_buffer_[1] == 'I') {
-                m1_pid_.set_ki(val);
-                m2_pid_.set_ki(val);
+                tuning_.left_speed_gains.ki = val;
+                tuning_.right_speed_gains.ki = val;
+                tuning_.speed_gains_dirty = true;
                 dual_printf("\r\n[BLE] INNER Ki Update: %.2f\n", val);
               } else if (rx_buffer_[1] == 'D') {
-                m1_pid_.set_kd(val);
-                m2_pid_.set_kd(val);
+                tuning_.left_speed_gains.kd = val;
+                tuning_.right_speed_gains.kd = val;
+                tuning_.speed_gains_dirty = true;
                 dual_printf("\r\n[BLE] INNER Kd Update: %.2f\n", val);
               }
             } else if (rx_buffer_[0] == 'O') {
               if (rx_buffer_[1] == 'P') {
-                line_pid_.set_kp(val);
+                tuning_.line_gains.kp = val;
+                tuning_.line_gains_dirty = true;
                 dual_printf("\r\n[BLE] OUTER Kp Update: %.2f\n", val);
               } else if (rx_buffer_[1] == 'I') {
-                line_pid_.set_ki(val);
+                tuning_.line_gains.ki = val;
+                tuning_.line_gains_dirty = true;
                 dual_printf("\r\n[BLE] OUTER Ki Update: %.2f\n", val);
               } else if (rx_buffer_[1] == 'D') {
-                line_pid_.set_kd(val);
+                tuning_.line_gains.kd = val;
+                tuning_.line_gains_dirty = true;
                 dual_printf("\r\n[BLE] OUTER Kd Update: %.2f\n", val);
               }
             } else if (rx_buffer_[0] == 'R' && rx_buffer_[1] == 'V') {
-              race_v_base_ = val;
-              if (race_v_base_ > 1.2f) {
-                race_v_base_ = 1.2f;
+              tuning_.race_base_speed = val;
+              if (tuning_.race_base_speed > tuning::kMaxSpeed) {
+                tuning_.race_base_speed = tuning::kMaxSpeed;
               }
-              dual_printf("\r\n[BLE] RACE SPEED set to: %.2f m/s\n", race_v_base_);
+              dual_printf("\r\n[BLE] RACE SPEED set to: %.2f m/s\n", tuning_.race_base_speed);
             }
           } else {
             dual_printf("\r\n[BLE] Error: Invalid PID value!\n");

@@ -29,8 +29,8 @@ float lsens::operator[](int sel) noexcept {
   return read(sel);
 }
 
-void lsens::enable(int sel) noexcept {
-  switch (sel) {
+void lsens::enable_power_group(int group) noexcept {
+  switch (group) {
     case 0:
       en1.write(1);
       en2.write(1);
@@ -55,8 +55,8 @@ void lsens::enable(int sel) noexcept {
   return;
 }
 
-void lsens::disable(int sel) noexcept {
-  switch (sel) {
+void lsens::disable_power_group(int group) noexcept {
+  switch (group) {
     case 0:
       en1.write(0);
       en2.write(0);

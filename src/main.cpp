@@ -6,6 +6,7 @@
 #include "line_follower.hpp"
 #include "turn_180.hpp"
 #include "ble_parser.hpp"
+#include "tuning_config.hpp"
 /* #include "printy.hpp"
 #include "C12832.h" */
 #include <cmath>
@@ -29,7 +30,7 @@ AnalogIn potR(POT_RIN);
 InterruptIn jsfire(JS_FIRE);
 
 // Set the motor PWM period to 50us (= 20 kHz)
-const int MTR_PRD_US = 50;
+const int MTR_PRD_US = tuning::kMotorPwmPeriodUs;
 
 Motor motor1(M1_DIROUT, BIPOLAR1, M1_PWMOUT, MTR_PRD_US, M1_CHB, M1_CHA, M1_FWD, M1_BACK);
 Motor motor2(M2_DIROUT, BIPOLAR2, M2_PWMOUT, MTR_PRD_US, M2_CHB, M2_CHA, M2_FWD, M2_BACK);
@@ -46,10 +47,16 @@ volatile bool printed = false;
 volatile bool race_running = false; // Is race in progress?
 volatile bool race_go_req = false;  // BLE "GO" request flag
 volatile bool race_turn_req = false; // BLE "TURN" request flag
-float race_v_base = 0.5f;           // Default race starting speed (0.5 m/s)
-const float MAX_SPEED = 1.2f;       // Maximum real speed limit
+tuning::RuntimeTuning runtime_tuning = tuning::make_runtime_tuning();
+const float MAX_SPEED = tuning::kMaxSpeed;       // Maximum real speed limit
 
 namespace {
+inline void apply_pid_options(PIDController& pid, const tuning::PidControllerConfig& cfg) {
+  pid.set_derivative_limit(cfg.derivative_limit);
+  pid.set_integral_limit(cfg.integral_limit);
+  pid.set_anti_windup(cfg.anti_windup);
+}
+
 inline float clamp_loop_dt(float dt) { return (dt > 0.1f || dt <= 0.0f) ? 0.05f : dt; }
 inline void motors_pwm_zero() {
   motor1.set_pwm_command(0.0f);
@@ -62,20 +69,51 @@ inline void clamp_speed01(float& v) {
 }  // namespace
 
 // PID instances declaration with initial gains
-PIDController m1_pid(0.5f, 1.0f, 0.0f, -1.0f, 1.0f); // out: signed PWM [-1,1] for reverse/brake
-PIDController m2_pid(0.5f, 1.0f, 0.0f, -1.0f, 1.0f);
-PIDController line_pid(1.5f, 0.1f, 0.05f, -0.8f, 0.8f); // Outer PID
+PIDController m1_pid(tuning::kLeftSpeedPid.gains.kp,
+                     tuning::kLeftSpeedPid.gains.ki,
+                     tuning::kLeftSpeedPid.gains.kd,
+                     tuning::kLeftSpeedPid.out_min,
+                     tuning::kLeftSpeedPid.out_max); // out: signed PWM [-1,1] for reverse/brake
+PIDController m2_pid(tuning::kRightSpeedPid.gains.kp,
+                     tuning::kRightSpeedPid.gains.ki,
+                     tuning::kRightSpeedPid.gains.kd,
+                     tuning::kRightSpeedPid.out_min,
+                     tuning::kRightSpeedPid.out_max);
+PIDController line_pid(tuning::kLinePid.gains.kp,
+                       tuning::kLinePid.gains.ki,
+                       tuning::kLinePid.gains.kd,
+                       tuning::kLinePid.out_min,
+                       tuning::kLinePid.out_max); // Outer PID
+
+namespace {
+inline void apply_runtime_tuning() {
+  if (runtime_tuning.speed_gains_dirty) {
+    m1_pid.set_gains(runtime_tuning.left_speed_gains.kp,
+                     runtime_tuning.left_speed_gains.ki,
+                     runtime_tuning.left_speed_gains.kd);
+    m2_pid.set_gains(runtime_tuning.right_speed_gains.kp,
+                     runtime_tuning.right_speed_gains.ki,
+                     runtime_tuning.right_speed_gains.kd);
+    runtime_tuning.speed_gains_dirty = false;
+  }
+  if (runtime_tuning.line_gains_dirty) {
+    line_pid.set_gains(runtime_tuning.line_gains.kp,
+                       runtime_tuning.line_gains.ki,
+                       runtime_tuning.line_gains.kd);
+    runtime_tuning.line_gains_dirty = false;
+  }
+}
+}  // namespace
 
 // --- ISR Communication & Debounce Flags ---
 volatile bool task_switch_req = false;
 volatile uint64_t last_fire_time = 0;
 
 // Instantiate the Bluetooth command parser with dependency injection
-BleParser ble_parser(bt, m1_pid, m2_pid, line_pid, race_v_base, race_go_req, race_turn_req, task_switch_req);
+BleParser ble_parser(bt, runtime_tuning, race_go_req, race_turn_req, task_switch_req);
 
 // --- Race Global State ---
-LineFollowerConfig line_cfg;
-LineFollower line_follower(line_pid, line_cfg);
+LineFollower line_follower(line_pid, tuning::kLineFollower);
 Turn180Controller turn180(motor1, motor2, line_pid, m1_pid, m2_pid, race_turn_req);
 
 void cease(void) {
@@ -120,19 +158,7 @@ void isr_toggle_state(void) {
 int main() {
   ThisThread::sleep_for(200ms);
 
-  // S1 + S5 disabled in line-following pipeline; only S2,S3,S4 are used.
-  line_cfg.valid_front[0] = false;
-  line_cfg.valid_front[1] = true;
-  line_cfg.valid_front[2] = true;
-  line_cfg.valid_front[3] = true;
-  line_cfg.valid_front[4] = false;
-  line_cfg.front_weights[0] = 0.0f;
-  line_cfg.front_weights[1] = -1.0f;
-  line_cfg.front_weights[2] = 0.0f;
-  line_cfg.front_weights[3] = 1.0f;
-  line_cfg.front_weights[4] = 0.0f;
-  line_cfg.center_deadband = 0.028f;
-  line_follower.set_config(line_cfg);
+  line_follower.set_config(tuning::kLineFollower);
 
   task = IDLE;
   mdb_enable = 1; 
@@ -140,16 +166,15 @@ int main() {
   motor1.set_dir(M1_FWD);
   motor2.set_dir(M2_FWD);
   motors_pwm_zero();
-  lsensor.enable(0);
-  lsensor.set_lpf_alpha(0.32f); // faster response with acceptable smoothing
+  lsensor.enable_power_group(0);
+  lsensor.set_lpf_alpha(tuning::kSensorProcessing.lpf_alpha);
   // Sensor black/white calibration table (example values, should be fine-tuned on real track).
-  for (int i = 0; i < 6; ++i) lsensor.set_calibration(i, 0.93f, 0.06f);
-  line_pid.set_kp(1.55f);
-  line_pid.set_ki(0.02f);
-  line_pid.set_kd(0.12f);
-  line_pid.set_derivative_limit(3.0f);
-  line_pid.set_integral_limit(1.0f);
-  line_pid.set_anti_windup(true);
+  for (int i = 0; i < 6; ++i) {
+    lsensor.set_calibration(i, tuning::kSensorProcessing.white_level[i], tuning::kSensorProcessing.black_level[i]);
+  }
+  apply_pid_options(m1_pid, tuning::kLeftSpeedPid);
+  apply_pid_options(m2_pid, tuning::kRightSpeedPid);
+  apply_pid_options(line_pid, tuning::kLinePid);
 
   // Bluetooth configuration
   bt.set_blocking(false);
@@ -168,7 +193,7 @@ int main() {
         line_follower.reset();
         lsensor.reset_filter();
         line_pid.reset();     // Clear integral at launch to prevent residual error
-        dual_printf("\r\n\n[>>> RACE STARTED <<<] Target Speed: %.2f m/s\n", race_v_base);
+        dual_printf("\r\n\n[>>> RACE STARTED <<<] Target Speed: %.2f m/s\n", runtime_tuning.race_base_speed);
         printed = true;       // Prevent printing the READY menu immediately
     };
 
@@ -213,6 +238,7 @@ int main() {
 
     // 2. Call Bluetooth command parser
     ble_parser.process();
+    apply_runtime_tuning();
 
     // 3. BLE GO can also trigger race start in READY state
     if (race_go_req) {
@@ -304,7 +330,7 @@ int main() {
       case RACE: {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
-          dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", race_v_base);
+          dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", runtime_tuning.race_base_speed);
           dual_printf("\rFront sensors in control: S2,S3,S4 (S1,S5 disabled; S6 unused).\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
           dual_printf("\rDuring RUN, BLE 'TURN': 0.5s calm, encoder 180, 0.5s calm, then track.\n");
@@ -325,7 +351,7 @@ int main() {
             static int p_cnt = 0;
             if (++p_cnt >= 20) { // Print status every 1 second
                 p_cnt = 0;
-                dual_printf("\r[READY] Waiting for JS_FIRE... Set Speed: %.2f m/s   ", race_v_base);
+                dual_printf("\r[READY] Waiting for JS_FIRE... Set Speed: %.2f m/s   ", runtime_tuning.race_base_speed);
             }
             ThisThread::sleep_for(50ms);
             break; // Skip control logic until race starts
@@ -344,8 +370,8 @@ int main() {
         
         // Kinematic solution for differential drive (inverted mapping for current chassis wiring/orientation)
         // Target: Left wheel (v1) = Base + Correction, Right wheel (v2) = Base - Correction
-        float target_v1 = race_v_base + steer_correction;
-        float target_v2 = race_v_base - steer_correction;
+        float target_v1 = runtime_tuning.race_base_speed + steer_correction;
+        float target_v2 = runtime_tuning.race_base_speed - steer_correction;
         clamp_speed01(target_v1);
         clamp_speed01(target_v2);
 

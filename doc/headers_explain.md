@@ -19,7 +19,8 @@ This document summarizes the purpose and key behavior of project-specific header
 
 ## 2. `ble_parser.hpp`
 
-`BleParser` consumes BLE UART input (HM-10) in non-blocking style and maps commands to shared control variables.
+`BleParser` consumes BLE UART input (HM-10) in non-blocking style and updates `RuntimeTuning`.
+`main.cpp` applies dirty runtime tuning to the PID controllers after parser processing.
 
 ### Supported commands (current implementation)
 - **State/mode**
@@ -49,7 +50,7 @@ This document summarizes the purpose and key behavior of project-specific header
   - `line_pos`, `steer`, `confidence`, `last_seen_side`
 
 ### Behavior summary
-- configurable weights and validity mask (front control: **S2/S3/S4** in default `main` config)
+- configurable weights and validity mask (front control: **S2/S3/S4** in `include/tuning_config.hpp`)
 - center deadband zeros steer and resets outer PID to limit hunting
 - `get_config()` returns the active config copy
 
@@ -69,6 +70,7 @@ This document summarizes the purpose and key behavior of project-specific header
 - calibrated normalized output: `read_processed_all()`
 - per-channel calibration: `set_calibration(white, black)` with swapped-input auto-correct
 - low-pass filtering: configurable `lpf_alpha`, plus `reset_filter()`
+- sensor power group control: `enable_power_group()`, `disable_power_group()`
 
 ## 6. Header-only Notes
 
