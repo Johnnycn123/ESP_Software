@@ -2,6 +2,22 @@
 #include <math.h>
 #include <algorithm>
 
+namespace {
+constexpr int kStrobeGroupCount = 3;
+constexpr int kSensorsPerStrobeGroup = 2;
+
+// Hardware groups:
+//   EN1 -> S1/S5, EN2 -> S2/S4, EN3 -> S3/S6.
+// Opposite/center-lookahead pairs are strobed together to minimize adjacent
+// emitter crosstalk while still producing a full six-sensor frame each loop.
+constexpr int kStrobeGroups[kStrobeGroupCount] = {1, 2, 3};
+constexpr int kStrobeSensors[kStrobeGroupCount][kSensorsPerStrobeGroup] = {
+    {0, 4},
+    {1, 3},
+    {2, 5},
+};
+}  // namespace
+
 lsens::lsens(PinName sens1, PinName sens2, PinName sens3, PinName sens4, PinName sens5, PinName sens6, PinName e1, PinName e2, PinName e3) :
   s1(sens1),
   s2(sens2),
@@ -18,6 +34,7 @@ lsens::lsens(PinName sens1, PinName sens2, PinName sens3, PinName sens4, PinName
   black_level_.fill(0.9f);
   filtered_norm_.fill(0.0f);
   lpf_alpha_ = 0.35f;
+  strobe_settle_us_ = 120;
   filter_initialized_ = false;
 }
 
@@ -86,8 +103,9 @@ int lsens::read_all(float *buff, int offs) noexcept {
     printf("\r[ERROR]: Null input buffer for sensor read\n");
     return -1;
   }
-  for (int i = 0; i < 6; i++) {
-    buff[i] = sensors[i]->read();
+  enable_power_group(0);
+  for (int i = 0; i < 6; ++i) {
+    buff[offs + i] = sensors[i]->read();
   }
   return 0;
 }
@@ -129,13 +147,48 @@ void lsens::set_lpf_alpha(float alpha) noexcept {
   lpf_alpha_ = alpha;
 }
 
+void lsens::set_strobe_settle_us(int settle_us) noexcept {
+  if (settle_us < 0) settle_us = 0;
+  if (settle_us > 500) settle_us = 500;
+  strobe_settle_us_ = settle_us;
+}
+
+int lsens::read_strobed_raw_all(float *buff, int offs) noexcept {
+  disable_power_group(0);
+
+  for (int group_idx = 0; group_idx < kStrobeGroupCount; ++group_idx) {
+    const int group = kStrobeGroups[group_idx];
+    enable_power_group(group);
+    if (strobe_settle_us_ > 0) {
+      wait_us(strobe_settle_us_);
+    }
+
+    // First pass primes the ADC sample-and-hold after the emitter transition.
+    for (int j = 0; j < kSensorsPerStrobeGroup; ++j) {
+      const int sensor_idx = kStrobeSensors[group_idx][j];
+      (void)sensors[sensor_idx]->read();
+    }
+    for (int j = 0; j < kSensorsPerStrobeGroup; ++j) {
+      const int sensor_idx = kStrobeSensors[group_idx][j];
+      buff[offs + sensor_idx] = sensors[sensor_idx]->read();
+    }
+
+    disable_power_group(group);
+  }
+
+  disable_power_group(0);
+  return 0;
+}
+
 int lsens::read_processed_all(float *norm_filtered_buff, int offs) noexcept {
   if (NULL == norm_filtered_buff) {
     printf("\r[ERROR]: Null input buffer for processed sensor read\n");
     return -1;
   }
+  float raw_values[6] = {0};
+  read_all(raw_values, 0);
   for (int i = 0; i < 6; ++i) {
-    const float raw = sensors[i]->read();
+    const float raw = raw_values[i];
     const float norm = normalize_reading(i, raw);
     if (!filter_initialized_) {
       filtered_norm_[i] = norm;

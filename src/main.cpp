@@ -57,7 +57,20 @@ inline void apply_pid_options(PIDController& pid, const tuning::PidControllerCon
   pid.set_anti_windup(cfg.anti_windup);
 }
 
-inline float clamp_loop_dt(float dt) { return (dt > 0.1f || dt <= 0.0f) ? 0.005f : dt; }
+inline float clamp_loop_dt(float dt) {
+  const float nominal_dt = static_cast<float>(tuning::kRaceLoopPeriodMs) * 0.001f;
+  if (dt > 0.1f || dt <= 0.0f) return nominal_dt;
+  if (dt < nominal_dt * 0.5f) return nominal_dt;
+  return dt;
+}
+inline void wait_until_race_period(Timer& timer) {
+  const auto period = std::chrono::milliseconds(tuning::kRaceLoopPeriodMs);
+  while (timer.elapsed_time() < period) {
+    // Keep the RUN loop on the requested sub-RTOS-tick cadence. A normal
+    // sleep_for(1ms) adds a full tick after computation and turns 1 ms into
+    // roughly 2 ms on this target.
+  }
+}
 inline void motors_pwm_zero() {
   motor1.set_pwm_command(0.0f);
   motor2.set_pwm_command(0.0f);
@@ -71,9 +84,95 @@ inline void clamp_speed_signed(float& v) {
   if (v < -MAX_SPEED) v = -MAX_SPEED;
   else if (v > MAX_SPEED) v = MAX_SPEED;
 }
+inline float clamp_unit(float v) {
+  if (v > 1.0f) return 1.0f;
+  if (v < -1.0f) return -1.0f;
+  return v;
+}
 // Encoder speed estimation window. The control loop can run faster than this,
 // but velocity is only refreshed after enough pulses/time have accumulated.
 float race_speed_sense_accum = 0.0f;
+float race_steer_cmd = 0.0f;
+float race_target_v1_cmd = 0.0f;
+float race_target_v2_cmd = 0.0f;
+float race_u1_cmd = 0.0f;
+float race_u2_cmd = 0.0f;
+float race_reverse_damp_timer_s = 0.0f;
+int race_reverse_damp_sign = 0;
+int race_lookahead_sign = 0;
+float race_dt_sum_ms = 0.0f;
+float race_dt_max_ms = 0.0f;
+int race_dt_samples = 0;
+int race_dt_overruns = 0;
+int race_steer_slew_hits = 0;
+int race_target_slew_hits = 0;
+int race_motor_pid_updates = 0;
+int race_reverse_damp_hits = 0;
+
+inline float slew_limit(float desired, float& current, float rate_per_s, float dt, bool& limited) {
+  if (dt <= 0.0f || rate_per_s <= 0.0f) {
+    current = desired;
+    return current;
+  }
+
+  const float max_step = rate_per_s * dt;
+  const float delta = desired - current;
+  if (delta > max_step) {
+    current += max_step;
+    limited = true;
+  } else if (delta < -max_step) {
+    current -= max_step;
+    limited = true;
+  } else {
+    current = desired;
+  }
+  return current;
+}
+
+inline void reset_race_control_state() {
+  race_steer_cmd = 0.0f;
+  race_target_v1_cmd = 0.0f;
+  race_target_v2_cmd = 0.0f;
+  race_u1_cmd = 0.0f;
+  race_u2_cmd = 0.0f;
+  race_reverse_damp_timer_s = 0.0f;
+  race_reverse_damp_sign = 0;
+  race_lookahead_sign = 0;
+}
+
+inline void reset_race_loop_stats() {
+  race_dt_sum_ms = 0.0f;
+  race_dt_max_ms = 0.0f;
+  race_dt_samples = 0;
+  race_dt_overruns = 0;
+  race_steer_slew_hits = 0;
+  race_target_slew_hits = 0;
+  race_motor_pid_updates = 0;
+  race_reverse_damp_hits = 0;
+}
+
+inline void record_race_loop_dt(float dt) {
+  const float dt_ms = dt * 1000.0f;
+  race_dt_sum_ms += dt_ms;
+  if (dt_ms > race_dt_max_ms) race_dt_max_ms = dt_ms;
+  ++race_dt_samples;
+
+  const float overrun_ms = static_cast<float>(tuning::kRaceLoopPeriodMs) + 0.35f;
+  if (dt_ms > overrun_ms) ++race_dt_overruns;
+}
+
+inline void snapshot_and_reset_race_loop_stats(float& avg_ms, float& max_ms, int& overruns,
+                                               int& steer_slew_hits, int& target_slew_hits,
+                                               int& motor_pid_updates, int& reverse_damp_hits) {
+  avg_ms = (race_dt_samples > 0) ? (race_dt_sum_ms / static_cast<float>(race_dt_samples)) : 0.0f;
+  max_ms = race_dt_max_ms;
+  overruns = race_dt_overruns;
+  steer_slew_hits = race_steer_slew_hits;
+  target_slew_hits = race_target_slew_hits;
+  motor_pid_updates = race_motor_pid_updates;
+  reverse_damp_hits = race_reverse_damp_hits;
+  reset_race_loop_stats();
+}
 }  // namespace
 
 // PID instances declaration with initial gains
@@ -176,6 +275,7 @@ int main() {
   motors_pwm_zero();
   lsensor.enable_power_group(0);
   lsensor.set_lpf_alpha(tuning::kSensorProcessing.lpf_alpha);
+  lsensor.set_strobe_settle_us(tuning::kSensorProcessing.strobe_settle_us);
   // Sensor black/white calibration table (example values, should be fine-tuned on real track).
   for (int i = 0; i < 6; ++i) {
     lsensor.set_calibration(i, tuning::kSensorProcessing.white_level[i], tuning::kSensorProcessing.black_level[i]);
@@ -200,8 +300,13 @@ int main() {
         race_running = true;
         line_follower.reset();
         race_speed_sense_accum = 0.0f;
+        reset_race_control_state();
+        reset_race_loop_stats();
         lsensor.reset_filter();
         line_pid.reset();     // Clear integral at launch to prevent residual error
+        m1_pid.reset();
+        m2_pid.reset();
+        loop_timer.reset();
         dual_printf("\r\n\n[>>> RACE STARTED <<<] Target Speed: %.2f m/s\n", runtime_tuning.race_base_speed);
         printed = true;       // Prevent printing the READY menu immediately
     };
@@ -218,6 +323,8 @@ int main() {
             // IDLE -> RACE READY (skip TASK1/TASK2 in test mode)
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_speed_sense_accum = 0.0f;
+            reset_race_control_state();
+            reset_race_loop_stats();
             race_running = false;
             turn180.reset();
             race_turn_req = false;
@@ -247,6 +354,8 @@ int main() {
             // State 4: RACE RUN -> IDLE (Emergency stop, return to start)
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_speed_sense_accum = 0.0f;
+            reset_race_control_state();
+            reset_race_loop_stats();
             race_running = false;
             turn180.reset();
             race_turn_req = false;
@@ -352,6 +461,7 @@ int main() {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
           dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", runtime_tuning.race_base_speed);
+          dual_printf("\rIR emitters: continuous all-on scan; S1-S5 steer, S6 look-ahead.\n");
           dual_printf("\rFront sensors in control: S1-S5; S6 schedules look-ahead speed.\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
           dual_printf("\rDuring RUN, BLE 'TURN': 0.5s calm, encoder 180, 0.5s calm, then track.\n");
@@ -362,15 +472,20 @@ int main() {
         loop_timer.reset();
         
         race_speed_sense_accum += actual_dt;
+        bool speed_feedback_refreshed = false;
+        float speed_feedback_dt = race_speed_sense_accum;
         if (!race_running || race_speed_sense_accum >= tuning::kSpeedSensePeriodS) {
             motor1.update_speed(race_speed_sense_accum);
             motor2.update_speed(race_speed_sense_accum);
+            speed_feedback_dt = race_speed_sense_accum;
             race_speed_sense_accum = 0.0f;
+            speed_feedback_refreshed = true;
         }
         
         // Phase A: READY (Standby Menu)
         if (!race_running) {
             motors_pwm_zero();
+            reset_race_control_state();
             turn180.reset();
 
             static int p_cnt = 0;
@@ -383,15 +498,101 @@ int main() {
         }
 
         if (turn180.step_while_racing(actual_dt)) {
+            reset_race_control_state();
             ThisThread::sleep_for(50ms);
             break;
         }
 
         // Phase B: RUN (Tracking Logic)
+        record_race_loop_dt(actual_dt);
         float sens_read[6] = {0};
         lsensor.read_processed_all(sens_read, 0);
         LineFollowOutput lf = line_follower.update(sens_read, actual_dt);
-        float steer_correction = lf.steer;
+        const float s6 = sens_read[5];
+        const float s3 = sens_read[2];
+
+        float lookahead_steer = 0.0f;
+        float lookahead_turn =
+            (tuning::kLookAheadSteerHigh - s6) /
+            (tuning::kLookAheadSteerHigh - tuning::kLookAheadSteerLow);
+        if (lookahead_turn > 1.0f) lookahead_turn = 1.0f;
+        if (lookahead_turn < 0.0f) lookahead_turn = 0.0f;
+        const float lead_pos_abs = fabs(lf.line_pos);
+
+        float pos_corner = (lead_pos_abs - tuning::kCornerModeLowPos) /
+                           (tuning::kCornerModeFullPos - tuning::kCornerModeLowPos);
+        if (pos_corner > 1.0f) pos_corner = 1.0f;
+        if (pos_corner < 0.0f) pos_corner = 0.0f;
+        float corner_intensity = (lookahead_turn > pos_corner) ? lookahead_turn : pos_corner;
+        if (lf.state != LineState::TRACKING && lead_pos_abs > tuning::kCornerModeLowPos) {
+            corner_intensity = 1.0f;
+        }
+
+        if (lookahead_turn <= tuning::kLookAheadSignReleaseTurn ||
+            lf.state == LineState::FLOOD) {
+            race_lookahead_sign = 0;
+        }
+        if (lookahead_turn > 0.0f && lf.state != LineState::FLOOD &&
+            lead_pos_abs > tuning::kLookAheadSteerMinPos) {
+            float pos_ramp = (lead_pos_abs - tuning::kLookAheadSteerMinPos) /
+                             (tuning::kLookAheadSteerFullPos - tuning::kLookAheadSteerMinPos);
+            if (pos_ramp > 1.0f) pos_ramp = 1.0f;
+            if (pos_ramp < 0.0f) pos_ramp = 0.0f;
+            const float mag = tuning::kLookAheadSteerMax * lookahead_turn * pos_ramp;
+            int lookahead_sign = race_lookahead_sign;
+            if (lf.line_pos > tuning::kLookAheadSignSwitchPos) {
+                lookahead_sign = -1;
+            } else if (lf.line_pos < -tuning::kLookAheadSignSwitchPos) {
+                lookahead_sign = 1;
+            } else if (lookahead_sign == 0) {
+                lookahead_sign = (lf.line_pos > 0.0f) ? -1 : 1;
+            }
+            race_lookahead_sign = lookahead_sign;
+            lookahead_steer = static_cast<float>(lookahead_sign) * mag;
+        }
+
+        float desired_steer = lf.steer + lookahead_steer;
+        if (desired_steer > tuning::kLinePid.out_max) desired_steer = tuning::kLinePid.out_max;
+        if (desired_steer < tuning::kLinePid.out_min) desired_steer = tuning::kLinePid.out_min;
+        if (race_reverse_damp_timer_s > 0.0f) {
+            race_reverse_damp_timer_s -= actual_dt;
+            if (race_reverse_damp_timer_s <= 0.0f) {
+                race_reverse_damp_timer_s = 0.0f;
+                race_reverse_damp_sign = 0;
+            }
+        }
+
+        const int desired_steer_sign =
+            (desired_steer > 0.0f) ? 1 : ((desired_steer < 0.0f) ? -1 : 0);
+        const bool hard_reversal =
+            corner_intensity >= tuning::kReverseDampingCornerMin &&
+            desired_steer_sign != 0 &&
+            race_steer_cmd * desired_steer < 0.0f &&
+            std::fabs(race_steer_cmd) >= tuning::kReverseDampingPrevSteer &&
+            std::fabs(desired_steer) >= tuning::kReverseDampingNewSteer;
+        if (hard_reversal &&
+            (race_reverse_damp_timer_s <= 0.0f ||
+             race_reverse_damp_sign != desired_steer_sign)) {
+            race_reverse_damp_timer_s = tuning::kReverseDampingHoldS;
+            race_reverse_damp_sign = desired_steer_sign;
+            ++race_reverse_damp_hits;
+        }
+        if (race_reverse_damp_timer_s > 0.0f &&
+            desired_steer_sign == race_reverse_damp_sign &&
+            std::fabs(desired_steer) > tuning::kReverseDampingOppositeCap) {
+            desired_steer = (desired_steer > 0.0f)
+                ? tuning::kReverseDampingOppositeCap
+                : -tuning::kReverseDampingOppositeCap;
+        }
+        bool steer_slew_limited = false;
+        const float steer_slew_rate =
+            tuning::kSteerCorrectionSlewPerS +
+            corner_intensity *
+                (tuning::kCornerSteerCorrectionSlewPerS - tuning::kSteerCorrectionSlewPerS);
+        float steer_correction = slew_limit(desired_steer, race_steer_cmd,
+                                            steer_slew_rate,
+                                            actual_dt, steer_slew_limited);
+        if (steer_slew_limited) ++race_steer_slew_hits;
 
         // Corner-aware base speed: slow down proportionally to how far off-line we
         // are, so the chassis can physically negotiate tight curves. Floor at
@@ -404,8 +605,6 @@ int main() {
         // a curve is imminent even though S1-S5 may still report Pos ~ 0. We
         // brake proactively so the chassis is already slow when the corner
         // arrives — buying time for the inner wheel to physically reverse.
-        const float s6 = sens_read[5];
-        const float s3 = sens_read[2];
         float lookahead_scale =
             (s6 - tuning::kLookAheadLow) / (tuning::kLookAheadHigh - tuning::kLookAheadLow);
         if (lookahead_scale > 1.0f) lookahead_scale = 1.0f;
@@ -417,7 +616,8 @@ int main() {
         // Boost side: S3/S6 sensor gate + soft position fade.
         // Boost weight fades from 1 to 0 across the position window. S6 still
         // ramps the maximum boost scale, so speed tapers before the corner.
-        const bool boost_sensor_gate = (s3 > tuning::kStraightS3Thresh) &&
+        const bool boost_sensor_gate = (lf.state == LineState::TRACKING) &&
+                                       (s3 > tuning::kStraightS3Thresh) &&
                                        (s6 > tuning::kStraightS6Thresh);
         float boost_weight = 0.0f;
         if (boost_sensor_gate) {
@@ -469,11 +669,33 @@ int main() {
         clamp_speed_signed(target_v1);
         clamp_speed_signed(target_v2);
 
+        bool target_slew_limited = false;
+        const float target_slew_rate =
+            tuning::kWheelTargetSlewPerS +
+            corner_intensity *
+                (tuning::kCornerWheelTargetSlewPerS - tuning::kWheelTargetSlewPerS);
+        target_v1 = slew_limit(target_v1, race_target_v1_cmd,
+                               target_slew_rate,
+                               actual_dt, target_slew_limited);
+        target_v2 = slew_limit(target_v2, race_target_v2_cmd,
+                               target_slew_rate,
+                               actual_dt, target_slew_limited);
+        if (target_slew_limited) ++race_target_slew_hits;
+
         // Inner loop: speed tracking with full ±1 PWM authority. PID output is
         // already clamped by its own out_min/out_max (=±1.0), so no further
-        // clipping here — let the motor reverse when commanded.
-        float u1 = m1_pid.update(target_v1, motor1.get_speed_mps(), actual_dt);
-        float u2 = m2_pid.update(target_v2, motor2.get_speed_mps(), actual_dt);
+        // Output remains signed, so the motor can still reverse when commanded.
+        if (speed_feedback_refreshed) {
+            race_u1_cmd = m1_pid.update(target_v1, motor1.get_speed_mps(), speed_feedback_dt);
+            race_u2_cmd = m2_pid.update(target_v2, motor2.get_speed_mps(), speed_feedback_dt);
+            ++race_motor_pid_updates;
+        }
+        float steer_norm = steer_correction / tuning::kLinePid.out_max;
+        if (steer_norm > 1.0f) steer_norm = 1.0f;
+        if (steer_norm < -1.0f) steer_norm = -1.0f;
+        const float turn_torque_kick = tuning::kCornerTorqueKick * corner_intensity * steer_norm;
+        float u1 = clamp_unit(race_u1_cmd + turn_torque_kick);
+        float u2 = clamp_unit(race_u2_cmd - turn_torque_kick);
 
         motor1.set_pwm_command(u1);
         motor2.set_pwm_command(u2);
@@ -483,19 +705,39 @@ int main() {
         const int kPrintEvery = (tuning::kRaceTelemetryMs / tuning::kRaceLoopPeriodMs);
         if (++p_cnt >= kPrintEvery) {
             p_cnt = 0;
-            const char* state_str = (lf.state == LineState::TRACKING) ? "TRK" : "PRL";
+            const char* state_str = "TRK";
+            if (lf.state == LineState::PRE_LOST) {
+                state_str = "PRL";
+            } else if (lf.state == LineState::FLOOD) {
+                state_str = "FLD";
+            }
             // Base-scale source: 'B' = boost (straight, soft-ramped),
             //                     'P' = position slowdown, 'L' = look-ahead slowdown.
-            const char scale_src = (boost_weight > 0.01f) ? 'B' : ((corner_scale <= lookahead_scale) ? 'P' : 'L');
-            dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f dt%.1f   ",
+            const char scale_src = (lf.state == LineState::FLOOD) ? 'F' :
+                ((boost_weight > 0.01f) ? 'B' : ((corner_scale <= lookahead_scale) ? 'P' : 'L'));
+            float dt_avg_ms = 0.0f;
+            float dt_max_ms = 0.0f;
+            int dt_overruns = 0;
+            int steer_slew_hits = 0;
+            int target_slew_hits = 0;
+            int motor_pid_updates = 0;
+            int reverse_damp_hits = 0;
+            snapshot_and_reset_race_loop_stats(dt_avg_ms, dt_max_ms, dt_overruns,
+                                               steer_slew_hits, target_slew_hits,
+                                               motor_pid_updates, reverse_damp_hits);
+            dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f La%.2f Ci%.2f Q%.2f Rd%d Dt%.1f/%.1f/%.1f O%d Sl%d/%d M%d   ",
                    state_str, lf.line_pos, steer_correction,
                    dynamic_base, scale_src, lf.confidence,
                    target_v1, target_v2,
                    motor1.get_speed_mps(), motor2.get_speed_mps(), u1, u2,
-                   s3, sens_read[5], corner_scale, lookahead_scale, boost_weight, actual_dt * 1000.0f);
+                   s3, s6, corner_scale, lookahead_scale, boost_weight,
+                   lookahead_steer, corner_intensity, turn_torque_kick,
+                   reverse_damp_hits,
+                   actual_dt * 1000.0f, dt_avg_ms, dt_max_ms, dt_overruns,
+                   steer_slew_hits, target_slew_hits, motor_pid_updates);
         }
 
-        ThisThread::sleep_for(std::chrono::milliseconds(tuning::kRaceLoopPeriodMs));
+        wait_until_race_period(loop_timer);
       }
       break;
 

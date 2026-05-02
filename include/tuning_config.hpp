@@ -22,6 +22,7 @@ struct PidControllerConfig {
 
 struct SensorProcessingConfig {
   float lpf_alpha;
+  int strobe_settle_us;
   float white_level[6];
   float black_level[6];
 };
@@ -48,14 +49,14 @@ static constexpr float kSteerGain = 1.0f;
 
 // Corner-aware base-speed scheduling.
 //   dynamic_base = race_base_speed * max(kCornerMinScale, 1 - kCornerSlowdownGain * |line_pos|)
-// At gain=0.75, min=0.55:
+// At gain=0.95, min=0.24:
 //   |pos|=0.0 -> 100% base   (straight)
-//   |pos|=0.2 -> 85% base    (early corner detection)
-//   |pos|=0.4 -> 70% base    (mid-curve)
-//   |pos|=0.6+ -> 55% base   (clamped, severe offset)
+//   |pos|=0.2 -> 81% base    (early corner detection)
+//   |pos|=0.4 -> 62% base    (mid-curve)
+//   |pos|=0.8+ -> 24% base   (clamped, severe offset)
 // Avoid collapsing to 0.3 m/s; the car needs wheel speed to keep steering.
 static constexpr float kCornerSlowdownGain = 0.95f;
-static constexpr float kCornerMinScale = 0.28f;
+static constexpr float kCornerMinScale = 0.24f;
 
 // Look-ahead slowdown using S6 (forward-mounted sensor).
 // S6 is the only sensor that "sees" what's in front of the car — it stays
@@ -68,11 +69,22 @@ static constexpr float kCornerMinScale = 0.28f;
 //   S6 <= kLookAheadLow  -> kLookAheadMinScale (clamped, sharp curve ahead)
 //   linear interpolation in between.
 //
-// kLookAheadHigh = 0.85 starts bleeding speed before S6 fully drops, while
-// kLookAheadMinScale = 0.55 keeps enough forward speed for yaw authority.
-static constexpr float kLookAheadHigh = 0.72f;
-static constexpr float kLookAheadLow = 0.20f;
-static constexpr float kLookAheadMinScale = 0.32f;
+// kLookAheadHigh = 0.90 keeps clean straights fast, while kLookAheadMinScale
+// = 0.28 brakes hard once S6 sees a sharp curve ahead.
+static constexpr float kLookAheadHigh = 0.90f;
+static constexpr float kLookAheadLow = 0.30f;
+static constexpr float kLookAheadMinScale = 0.28f;
+
+// S6 cannot tell turn direction by itself, but when it drops while the front
+// array already has a small signed offset, add a modest feed-forward steer in
+// that direction. This starts yaw before the weighted position has grown large.
+static constexpr float kLookAheadSteerHigh = 0.86f;
+static constexpr float kLookAheadSteerLow = 0.35f;
+static constexpr float kLookAheadSteerMinPos = 0.05f;
+static constexpr float kLookAheadSteerFullPos = 0.26f;
+static constexpr float kLookAheadSteerMax = 0.42f;
+static constexpr float kLookAheadSignSwitchPos = 0.12f;
+static constexpr float kLookAheadSignReleaseTurn = 0.08f;
 
 // Straight-line boost uses S3/S6 plus a soft |line_pos| fade window.
 //   Gate: S3 and S6 must agree that the car is on a clean straight.
@@ -86,13 +98,13 @@ static constexpr float kLookAheadMinScale = 0.32f;
 // Tuning rationale:
 //   - kStraightS3Thresh/kStraightS6Thresh = 0.85: full RV is allowed only on a
 //     very clean straight. Otherwise the look-ahead slowdown path stays active.
-//   - kStraightBoostScale = 1.28: full boost on clean, centered straights.
+//   - kStraightBoostScale = 1.14: modest boost on clean, centered straights.
 //   - The fade window makes boost taper before position slowdown takes over.
 static constexpr float kStraightBoostFullPos = 0.04f;
-static constexpr float kStraightBoostOffPos = 0.14f;
+static constexpr float kStraightBoostOffPos = 0.10f;
 static constexpr float kStraightS3Thresh = 0.85f;
-static constexpr float kStraightS6Thresh = 0.68f;
-static constexpr float kStraightBoostScale = 1.28f;
+static constexpr float kStraightS6Thresh = 0.86f;
+static constexpr float kStraightBoostScale = 1.14f;
 
 // Per-wheel TARGET trim defaults. Applied to the commanded wheel speed
 // BEFORE the inner-loop PID, so the loop closes on a deliberately
@@ -117,13 +129,37 @@ static constexpr float kStraightBoostScale = 1.28f;
 // Adjust if hardware changes (battery, tires, motors).
 static constexpr float kMotor1Trim = 0.98f;
 static constexpr float kMotor2Trim = 1.00f;
-// Race control loop period (Phase B). 2 ms = 500 Hz sensor/outer-loop cascade.
+// Race control loop period. 1 ms runs the line sensor and outer steering loop
+// at 1 kHz; encoder speed feedback is still sampled on the longer window below.
 // Encoder speed is sampled on a longer window below to avoid making velocity
 // quantization worse.
-static constexpr int kRaceLoopPeriodMs = 2;
+static constexpr int kRaceLoopPeriodMs = 1;
 static constexpr float kSpeedSensePeriodS = 0.006f;
 // Race telemetry print period.
 static constexpr int kRaceTelemetryMs = 200;
+
+// Anti-chatter limiters for the fast outer loop. The sensor loop can run at
+// 1 kHz, but the chassis and encoder feedback cannot follow instant full-scale
+// reversals. Limit command slope instead of heavily filtering the sensor data.
+static constexpr float kSteerCorrectionSlewPerS = 70.0f;
+static constexpr float kWheelTargetSlewPerS = 58.0f;
+static constexpr float kCornerSteerCorrectionSlewPerS = 190.0f;
+static constexpr float kCornerWheelTargetSlewPerS = 230.0f;
+static constexpr float kCornerModeLowPos = 0.06f;
+static constexpr float kCornerModeFullPos = 0.32f;
+static constexpr float kCornerTorqueKick = 0.14f;
+
+// High-speed overshoot damping.
+// The latest 2.0 m/s logs show the controller already reaches Ci=1, La=max,
+// and Q=max. The failure mode is the next phase: after crossing the line, the
+// steer command can reverse from full-left to full-right in one telemetry
+// window, which yaws the tail past center. Cap only that first opposite command;
+// if the new turn direction persists, normal corner slew lets it build again.
+static constexpr float kReverseDampingCornerMin = 0.85f;
+static constexpr float kReverseDampingPrevSteer = 0.75f;
+static constexpr float kReverseDampingNewSteer = 0.75f;
+static constexpr float kReverseDampingOppositeCap = 0.72f;
+static constexpr float kReverseDampingHoldS = 0.028f;
 
 static constexpr PidControllerConfig kLeftSpeedPid = {
     {1.15f, 2.0f, 0.0f},
@@ -144,15 +180,15 @@ static constexpr PidControllerConfig kRightSpeedPid = {
 };
 
 // Outer (line) PID defaults.
-// P+I+D profile for the 500 Hz outer loop. D is deliberately small and tightly
+// P+I+D profile for the fast outer loop. D is deliberately small and tightly
 // derivative-limited: it should brake rapid position motion, not dominate the
 // sign of the correction on 2 ms sensor jumps. I is also tightly bounded so it
 // removes sustained corner bias without storing enough energy to overshoot.
 static constexpr PidControllerConfig kLinePid = {
-    {1.55f, 0.02f, 0.30f},
+    {1.55f, 0.015f, 0.16f},
     -1.60f,
     1.60f,
-    2.0f,
+    1.3f,
     2.0f,
     true,
 };
@@ -170,11 +206,16 @@ static constexpr LineFollowerConfig kLineFollower = {
     0.30f,   // track_threshold
     0.12f,   // pre_lost_threshold
     0.85f,   // pre_lost_steer_scale
-    0.18f,   // derivative_deadband
+    0.12f,   // derivative_deadband
+    1.00f,   // solid_confidence
+    3.00f,   // flood_confidence: all-white/strong-reflection rejection
+    0.75f,   // flood_hold_pos
+    1.00f,   // flood_steer_scale
 };
 
 static constexpr SensorProcessingConfig kSensorProcessing = {
     0.85f,
+    120,
     {0.93f, 0.93f, 0.93f, 0.93f, 0.93f, 0.93f},
     {0.06f, 0.06f, 0.06f, 0.06f, 0.06f, 0.06f},
 };

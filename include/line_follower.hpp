@@ -9,6 +9,8 @@
  *   TRACKING : confidence_sum >= track_threshold       (line is solidly seen)
  *   PRE_LOST : pre_lost_threshold <= confidence_sum < track_threshold
  *              -> still steer, but scale output to soften correction
+ *   FLOOD    : confidence_sum is physically implausible for a normal line
+ *              -> all/most sensors are saturated, so weighted center is invalid
  *
  * Below pre_lost_threshold we do NOT enter a "LOST" state; instead the line
  * follower simply holds the last position and returns whatever PID gives,
@@ -17,6 +19,7 @@
 enum class LineState {
   TRACKING = 0,
   PRE_LOST,
+  FLOOD,
 };
 
 /**
@@ -43,6 +46,13 @@ struct LineFollowerConfig {
   // last_line_pos_ is refreshed only when Conf >= solid_confidence (measured raw),
   // so PRE_LOST hold and the blend anchor stay uncorrupted by marginal noise.
   float solid_confidence = 1.00f;
+  // If all/most front sensors read white, the weighted average collapses toward
+  // zero and looks like a perfect straight. Treat it as invalid instead.
+  float flood_confidence = 3.00f;
+  // Minimum held position used in FLOOD recovery when the last reliable offset
+  // was too close to center to generate enough yaw.
+  float flood_hold_pos = 0.75f;
+  float flood_steer_scale = 1.00f;
 };
 
 struct LineFollowOutput {

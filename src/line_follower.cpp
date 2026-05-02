@@ -33,8 +33,12 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
   }
   out.confidence = confidence_sum;
 
-  // State decision: only TRACKING / PRE_LOST. No LOST/RECOVERING by design.
-  if (confidence_sum >= cfg_.track_threshold) {
+  // State decision: FLOOD means the front array is over-saturated; its
+  // weighted average is not a valid center-line estimate.
+  const bool flood = (confidence_sum >= cfg_.flood_confidence);
+  if (flood) {
+    state_ = LineState::FLOOD;
+  } else if (confidence_sum >= cfg_.track_threshold) {
     state_ = LineState::TRACKING;
   } else {
     state_ = LineState::PRE_LOST;
@@ -45,7 +49,18 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
   //   TRACKING: blend measured weighted average toward last_line_pos_ when Conf
   //     is between track_threshold and solid_confidence — early corner response
   //     without full noise, and no binary cliff when Conf crosses solid.
-  if (state_ == LineState::PRE_LOST) {
+  if (state_ == LineState::FLOOD) {
+    float held = last_line_pos_;
+    int side = 0;
+    if (held > 0.05f) side = 1;
+    else if (held < -0.05f) side = -1;
+    else side = last_seen_side_;
+
+    if (side != 0 && fabs(held) < cfg_.flood_hold_pos) {
+      held = static_cast<float>(side) * cfg_.flood_hold_pos;
+    }
+    out.line_pos = held;
+  } else if (state_ == LineState::PRE_LOST) {
     out.line_pos = last_line_pos_;
   } else if (confidence_sum > 1e-5f) {
     const float measured = weighted_sum / confidence_sum;
@@ -67,21 +82,22 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
   if (out.line_pos > 0.05f) last_seen_side_ = 1;
   if (out.line_pos < -0.05f) last_seen_side_ = -1;
 
-  // Center-crossing -> full PID reset. With D enabled, resetting only I leaves
-  // prev_error_ alive and can create a derivative kick on the next 2 ms frame.
+  // Center crossing or weak confidence resets derivative history. This is more
+  // stable on the real chassis than carrying D through noisy 1 ms samples.
   const bool zero_cross =
       (last_line_pos_ < 0.0f && out.line_pos >= 0.0f) ||
       (last_line_pos_ > 0.0f && out.line_pos <= 0.0f);
   if (zero_cross) {
     line_pid_.reset();
   }
-  const bool signal_weak = (confidence_sum < cfg_.solid_confidence);
+  const bool signal_weak =
+      (state_ != LineState::TRACKING) || (confidence_sum < cfg_.solid_confidence);
   if (signal_weak || last_signal_weak_) {
     line_pid_.reset();
   }
   // Refresh hold anchor only on solid TRK (raw measured), not on blended output.
   if (state_ == LineState::TRACKING && confidence_sum >= cfg_.solid_confidence &&
-      confidence_sum > 1e-5f) {
+      confidence_sum < cfg_.flood_confidence && confidence_sum > 1e-5f) {
     last_line_pos_ = weighted_sum / confidence_sum;
   }
 
@@ -99,6 +115,8 @@ LineFollowOutput LineFollower::update(const float sensors[6], float dt) noexcept
     out.steer = line_pid_.update(0.0f, out.line_pos, dt);
     if (state_ == LineState::PRE_LOST) {
       out.steer *= cfg_.pre_lost_steer_scale;
+    } else if (state_ == LineState::FLOOD) {
+      out.steer *= cfg_.flood_steer_scale;
     }
   }
 
