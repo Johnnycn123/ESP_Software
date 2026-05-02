@@ -171,7 +171,6 @@ static constexpr LineFollowerConfig kLineFollower = {
     0.12f,   // pre_lost_threshold
     0.85f,   // pre_lost_steer_scale
     0.18f,   // derivative_deadband
-    1.00f,   // solid_confidence
 };
 
 static constexpr SensorProcessingConfig kSensorProcessing = {
