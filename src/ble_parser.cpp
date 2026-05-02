@@ -63,6 +63,21 @@ void BleParser::process() {
                 tuning_.race_base_speed = tuning::kMaxSpeed;
               }
               dual_printf("\r\n[BLE] RACE SPEED set to: %.2f m/s\n", tuning_.race_base_speed);
+            } else if (rx_buffer_[0] == 'T' && (rx_buffer_[1] == '1' || rx_buffer_[1] == '2')) {
+              // Per-motor PWM trim (0.50 .. 1.20). Values outside this band
+              // are most likely typos and would either disable the motor or
+              // overcommand it; reject them.
+              if (val >= 0.50f && val <= 1.20f) {
+                if (rx_buffer_[1] == '1') {
+                  tuning_.motor1_trim = val;
+                  dual_printf("\r\n[BLE] MOTOR1 trim set to: %.3f\n", val);
+                } else {
+                  tuning_.motor2_trim = val;
+                  dual_printf("\r\n[BLE] MOTOR2 trim set to: %.3f\n", val);
+                }
+              } else {
+                dual_printf("\r\n[BLE] Error: trim out of range (0.50..1.20)!\n");
+              }
             }
           } else {
             dual_printf("\r\n[BLE] Error: Invalid PID value!\n");
