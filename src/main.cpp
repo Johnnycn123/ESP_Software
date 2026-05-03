@@ -46,7 +46,7 @@ lsens lsensor(LS1, LS2, LS3, LS4, LS5, LS6, SENS_EN[0], SENS_EN[1], SENS_EN[2]);
 volatile bool printed = false;
 volatile bool race_running = false; // Is race in progress?
 volatile bool race_go_req = false;  // BLE "GO" request flag
-volatile bool race_turn_req = false; // BLE "TURN" request flag
+volatile bool race_turn_req = false; // BLE "t" request flag
 tuning::RuntimeTuning runtime_tuning = tuning::make_runtime_tuning();
 const float MAX_SPEED = tuning::kMaxSpeed;       // Maximum real speed limit
 
@@ -89,8 +89,8 @@ inline float clamp_unit(float v) {
   if (v < -1.0f) return -1.0f;
   return v;
 }
-// Encoder speed estimation window. The control loop can run faster than this,
-// but velocity is only refreshed after enough pulses/time have accumulated.
+// Speed PID update accumulator. Motor::update_speed() internally reports a
+// short rolling-window velocity, so the PID can still execute every 1 ms.
 float race_speed_sense_accum = 0.0f;
 float race_steer_cmd = 0.0f;
 float race_target_v1_cmd = 0.0f;
@@ -100,6 +100,11 @@ float race_u2_cmd = 0.0f;
 float race_reverse_damp_timer_s = 0.0f;
 int race_reverse_damp_sign = 0;
 int race_lookahead_sign = 0;
+float race_run_time_s = 0.0f;
+float race_load_detect_timer_s = 0.0f;
+float race_load_release_timer_s = 0.0f;
+float race_load_speed_cap = tuning::kMaxSpeed;
+bool race_load_governor_active = false;
 float race_dt_sum_ms = 0.0f;
 float race_dt_max_ms = 0.0f;
 int race_dt_samples = 0;
@@ -108,6 +113,11 @@ int race_steer_slew_hits = 0;
 int race_target_slew_hits = 0;
 int race_motor_pid_updates = 0;
 int race_reverse_damp_hits = 0;
+bool race_turn180_completed = false;
+bool race_auto_stop_armed = false;
+float race_auto_stop_straight_timer_s = 0.0f;
+float race_auto_stop_straight_fresh_s = 0.0f;
+int race_auto_stop_black_frames = 0;
 
 inline float slew_limit(float desired, float& current, float rate_per_s, float dt, bool& limited) {
   if (dt <= 0.0f || rate_per_s <= 0.0f) {
@@ -129,7 +139,25 @@ inline float slew_limit(float desired, float& current, float rate_per_s, float d
   return current;
 }
 
+inline void reset_auto_stop_state() {
+  race_turn180_completed = false;
+  race_auto_stop_armed = false;
+  race_auto_stop_straight_timer_s = 0.0f;
+  race_auto_stop_straight_fresh_s = 0.0f;
+  race_auto_stop_black_frames = 0;
+}
+
+inline bool sensors_are_all_black(const float sensors[6]) {
+  for (int i = 0; i < 6; ++i) {
+    if (sensors[i] > tuning::kAutoStopBlackThreshold) {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline void reset_race_control_state() {
+  race_speed_sense_accum = 0.0f;
   race_steer_cmd = 0.0f;
   race_target_v1_cmd = 0.0f;
   race_target_v2_cmd = 0.0f;
@@ -138,6 +166,92 @@ inline void reset_race_control_state() {
   race_reverse_damp_timer_s = 0.0f;
   race_reverse_damp_sign = 0;
   race_lookahead_sign = 0;
+  race_run_time_s = 0.0f;
+  race_load_detect_timer_s = 0.0f;
+  race_load_release_timer_s = 0.0f;
+  race_load_speed_cap = tuning::kMaxSpeed;
+  race_load_governor_active = false;
+  motor1.reset_speed_estimator();
+  motor2.reset_speed_estimator();
+}
+
+inline void update_load_governor(float dt,
+                                 float line_pos,
+                                 float steer_correction,
+                                 float corner_intensity,
+                                 LineState line_state,
+                                 float target_v1,
+                                 float target_v2,
+                                 float speed_v1,
+                                 float speed_v2,
+                                 float u1,
+                                 float u2) {
+  if (!runtime_tuning.load_governor_enabled) {
+    race_load_detect_timer_s = 0.0f;
+    race_load_release_timer_s = 0.0f;
+    race_load_speed_cap = tuning::kMaxSpeed;
+    race_load_governor_active = false;
+    return;
+  }
+
+  const float target_avg = 0.5f * (target_v1 + target_v2);
+  const float speed_avg = 0.5f * (speed_v1 + speed_v2);
+  const float pwm_avg = 0.5f * (std::fabs(u1) + std::fabs(u2));
+  const bool straight_sample =
+      line_state == LineState::TRACKING &&
+      std::fabs(line_pos) <= tuning::kLoadGovernorStraightPos &&
+      std::fabs(steer_correction) <= tuning::kLoadGovernorStraightSteer &&
+      corner_intensity <= tuning::kLoadGovernorStraightCorner &&
+      target_v1 > 0.0f && target_v2 > 0.0f;
+
+  const bool can_detect =
+      race_run_time_s >= tuning::kLoadGovernorStartGraceS &&
+      straight_sample &&
+      target_avg >= tuning::kLoadGovernorMinTarget &&
+      speed_avg >= tuning::kLoadGovernorMinActualSpeed;
+  const bool overloaded =
+      can_detect &&
+      pwm_avg > tuning::kLoadGovernorPwmLimit &&
+      (target_avg - speed_avg) > tuning::kLoadGovernorSpeedError;
+
+  if (overloaded) {
+    race_load_detect_timer_s += dt;
+    race_load_release_timer_s = 0.0f;
+  } else if (straight_sample && race_load_governor_active &&
+             pwm_avg < tuning::kLoadGovernorReleasePwm &&
+             speed_avg > (target_avg - tuning::kLoadGovernorSpeedError)) {
+    race_load_release_timer_s += dt;
+    race_load_detect_timer_s = 0.0f;
+  } else if (straight_sample) {
+    race_load_detect_timer_s = 0.0f;
+    race_load_release_timer_s = 0.0f;
+  }
+
+  if (race_load_detect_timer_s >= tuning::kLoadGovernorDetectS) {
+    race_load_governor_active = true;
+  }
+  if (race_load_release_timer_s >= tuning::kLoadGovernorReleaseS) {
+    race_load_governor_active = false;
+  }
+
+  if (race_load_governor_active && straight_sample) {
+    if (pwm_avg > tuning::kLoadGovernorPwmLimit) {
+      const float overload =
+          (pwm_avg - tuning::kLoadGovernorPwmLimit) /
+          (1.0f - tuning::kLoadGovernorPwmLimit);
+      race_load_speed_cap -= tuning::kLoadGovernorDropPerS * overload * dt;
+    } else if (pwm_avg < tuning::kLoadGovernorReleasePwm) {
+      race_load_speed_cap += tuning::kLoadGovernorRecoverPerS * dt;
+    }
+  } else if (!race_load_governor_active) {
+    race_load_speed_cap += tuning::kLoadGovernorRecoverPerS * dt;
+  }
+
+  if (race_load_speed_cap < tuning::kLoadGovernorMinCap) {
+    race_load_speed_cap = tuning::kLoadGovernorMinCap;
+  } else if (race_load_speed_cap > tuning::kMaxSpeed) {
+    race_load_speed_cap = tuning::kMaxSpeed;
+  }
 }
 
 inline void reset_race_loop_stats() {
@@ -234,7 +348,7 @@ static Mutex serial_mutex;
 
 /** USB + non-blocking BLE; mutex + vsnprintf length cap. */
 void dual_printf(const char* format, ...) {
-  char buffer[256];
+  char buffer[384];
   va_list args;
   va_start(args, format);
   vsnprintf(buffer, sizeof(buffer), format, args);
@@ -301,6 +415,7 @@ int main() {
         line_follower.reset();
         race_speed_sense_accum = 0.0f;
         reset_race_control_state();
+        reset_auto_stop_state();
         reset_race_loop_stats();
         lsensor.reset_filter();
         line_pid.reset();     // Clear integral at launch to prevent residual error
@@ -324,6 +439,7 @@ int main() {
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_speed_sense_accum = 0.0f;
             reset_race_control_state();
+            reset_auto_stop_state();
             reset_race_loop_stats();
             race_running = false;
             turn180.reset();
@@ -355,6 +471,7 @@ int main() {
             m1_pid.reset(); m2_pid.reset(); line_pid.reset();
             race_speed_sense_accum = 0.0f;
             reset_race_control_state();
+            reset_auto_stop_state();
             reset_race_loop_stats();
             race_running = false;
             turn180.reset();
@@ -461,10 +578,15 @@ int main() {
         if (!printed) {
           dual_printf("\r\n\n=== RACE MODE: READY ===\n");
           dual_printf("\rSpeed: %.2f m/s | Send 'RV:x.x' via BLE to change.\n", runtime_tuning.race_base_speed);
+          dual_printf("\rLoad governor: %s | Send 'LG:1' / 'LG:0' via BLE.\n",
+                      runtime_tuning.load_governor_enabled ? "ON" : "OFF");
+          dual_printf("\rSerial log: %s | Send 'LOG:1' / 'LOG:0' via BLE.\n",
+                      runtime_tuning.serial_verbose_enabled ? "FULL" : "SHORT");
           dual_printf("\rIR emitters: continuous all-on scan; S1-S5 steer, S6 look-ahead.\n");
           dual_printf("\rFront sensors in control: S1-S5; S6 schedules look-ahead speed.\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
-          dual_printf("\rDuring RUN, BLE 'TURN': 0.5s calm, encoder 180, 0.5s calm, then track.\n");
+          dual_printf("\rDuring RUN, BLE 't': stop, encoder 180, then track.\n");
+          dual_printf("\rAfter one completed 't', 1s straight then all-black board triggers immediate stop.\n");
           printed = true;
         }
         
@@ -498,13 +620,21 @@ int main() {
         }
 
         if (turn180.step_while_racing(actual_dt)) {
+            if (turn180.take_completed()) {
+                race_turn180_completed = true;
+                race_auto_stop_straight_timer_s = 0.0f;
+                race_auto_stop_straight_fresh_s = 0.0f;
+                race_auto_stop_black_frames = 0;
+                dual_printf("\r\n[TURN180] Complete. Auto-stop armed.\n");
+            }
             reset_race_control_state();
-            ThisThread::sleep_for(50ms);
+            wait_until_race_period(loop_timer);
             break;
         }
 
         // Phase B: RUN (Tracking Logic)
         record_race_loop_dt(actual_dt);
+        race_run_time_s += actual_dt;
         float sens_read[6] = {0};
         lsensor.read_processed_all(sens_read, 0);
         LineFollowOutput lf = line_follower.update(sens_read, actual_dt);
@@ -526,6 +656,65 @@ int main() {
         float corner_intensity = (lookahead_turn > pos_corner) ? lookahead_turn : pos_corner;
         if (lf.state != LineState::TRACKING && lead_pos_abs > tuning::kCornerModeLowPos) {
             corner_intensity = 1.0f;
+        }
+
+        const bool stop_marker = sensors_are_all_black(sens_read);
+        if (tuning::kAutoStopAfterTurnEnabled && race_turn180_completed) {
+            const bool straight_for_stop =
+                !stop_marker &&
+                lf.state == LineState::TRACKING &&
+                lead_pos_abs <= tuning::kAutoStopStraightPos &&
+                s3 >= tuning::kAutoStopStraightS3 &&
+                s6 >= tuning::kAutoStopStraightS6;
+
+            if (straight_for_stop) {
+                race_auto_stop_straight_timer_s += actual_dt;
+                if (race_auto_stop_straight_timer_s >= tuning::kAutoStopStraightArmS) {
+                    race_auto_stop_armed = true;
+                    race_auto_stop_straight_fresh_s = 0.0f;
+                }
+            } else if (!stop_marker && !race_auto_stop_armed) {
+                race_auto_stop_straight_timer_s = 0.0f;
+                race_auto_stop_straight_fresh_s = 0.0f;
+                race_auto_stop_black_frames = 0;
+            } else if (!straight_for_stop && !stop_marker) {
+                race_auto_stop_straight_fresh_s += actual_dt;
+                if (race_auto_stop_straight_fresh_s > tuning::kAutoStopStraightFreshS) {
+                    race_auto_stop_armed = false;
+                    race_auto_stop_straight_timer_s = 0.0f;
+                    race_auto_stop_black_frames = 0;
+                }
+            }
+
+            const bool marker_window =
+                race_auto_stop_armed &&
+                race_auto_stop_straight_fresh_s <= tuning::kAutoStopStraightFreshS;
+            if (stop_marker && marker_window) {
+                ++race_auto_stop_black_frames;
+            } else {
+                race_auto_stop_black_frames = 0;
+            }
+
+            if (race_auto_stop_black_frames >= tuning::kAutoStopBlackConfirmFrames) {
+                const int confirmed_black_frames = race_auto_stop_black_frames;
+                motors_pwm_zero();
+                m1_pid.reset();
+                m2_pid.reset();
+                line_pid.reset();
+                race_speed_sense_accum = 0.0f;
+                reset_race_control_state();
+                reset_race_loop_stats();
+                reset_auto_stop_state();
+                turn180.reset();
+                race_turn_req = false;
+                race_running = false;
+                line_follower.reset();
+                task = IDLE;
+                printed = false;
+                dual_printf("\r\n[AUTO STOP] All-black finish board. frames=%d immediate motor zero.\n",
+                            confirmed_black_frames);
+                break;
+            }
         }
 
         if (lookahead_turn <= tuning::kLookAheadSignReleaseTurn ||
@@ -642,7 +831,10 @@ int main() {
         // keeps straight speed high without a Base cliff when |P| flickers.
         const float effective_scale =
             slowdown_scale + boost_weight * (boost_scale - slowdown_scale);
-        const float dynamic_base = runtime_tuning.race_base_speed * effective_scale;
+        float dynamic_base = runtime_tuning.race_base_speed * effective_scale;
+        if (dynamic_base > race_load_speed_cap) {
+            dynamic_base = race_load_speed_cap;
+        }
 
         // Differential-drive mapping. Aggressive policy (chassis verified to
         // tolerate fast direction reversal):
@@ -699,10 +891,17 @@ int main() {
 
         motor1.set_pwm_command(u1);
         motor2.set_pwm_command(u2);
+        update_load_governor(actual_dt, lf.line_pos, steer_correction, corner_intensity,
+                             lf.state, target_v1, target_v2,
+                             motor1.get_speed_mps(), motor2.get_speed_mps(),
+                             u1, u2);
 
         // Telemetry: throttle by elapsed wall time so it works across loop-rate changes.
         static int p_cnt = 0;
-        const int kPrintEvery = (tuning::kRaceTelemetryMs / tuning::kRaceLoopPeriodMs);
+        const int telemetry_ms = runtime_tuning.serial_verbose_enabled
+                                     ? tuning::kRaceTelemetryMs
+                                     : tuning::kRaceShortTelemetryMs;
+        const int kPrintEvery = (telemetry_ms / tuning::kRaceLoopPeriodMs);
         if (++p_cnt >= kPrintEvery) {
             p_cnt = 0;
             const char* state_str = "TRK";
@@ -725,16 +924,26 @@ int main() {
             snapshot_and_reset_race_loop_stats(dt_avg_ms, dt_max_ms, dt_overruns,
                                                steer_slew_hits, target_slew_hits,
                                                motor_pid_updates, reverse_damp_hits);
-            dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f La%.2f Ci%.2f Q%.2f Rd%d Dt%.1f/%.1f/%.1f O%d Sl%d/%d M%d   ",
-                   state_str, lf.line_pos, steer_correction,
-                   dynamic_base, scale_src, lf.confidence,
-                   target_v1, target_v2,
-                   motor1.get_speed_mps(), motor2.get_speed_mps(), u1, u2,
-                   s3, s6, corner_scale, lookahead_scale, boost_weight,
-                   lookahead_steer, corner_intensity, turn_torque_kick,
-                   reverse_damp_hits,
-                   actual_dt * 1000.0f, dt_avg_ms, dt_max_ms, dt_overruns,
-                   steer_slew_hits, target_slew_hits, motor_pid_updates);
+            if (runtime_tuning.serial_verbose_enabled) {
+                dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f La%.2f Ci%.2f Q%.2f Ld%d/%.2f Rd%d Dt%.1f/%.1f/%.1f O%d Sl%d/%d M%d   ",
+                       state_str, lf.line_pos, steer_correction,
+                       dynamic_base, scale_src, lf.confidence,
+                       target_v1, target_v2,
+                       motor1.get_speed_mps(), motor2.get_speed_mps(), u1, u2,
+                       s3, s6, corner_scale, lookahead_scale, boost_weight,
+                       lookahead_steer, corner_intensity, turn_torque_kick,
+                       race_load_governor_active ? 1 : 0, race_load_speed_cap,
+                       reverse_damp_hits,
+                       actual_dt * 1000.0f, dt_avg_ms, dt_max_ms, dt_overruns,
+                       steer_slew_hits, target_slew_hits, motor_pid_updates);
+            } else {
+                dual_printf("\r[RUN] %s P%.2f V%.2f/%.2f B%.2f%c Ld%d O%d   ",
+                       state_str, lf.line_pos,
+                       motor1.get_speed_mps(), motor2.get_speed_mps(),
+                       dynamic_base, scale_src,
+                       race_load_governor_active ? 1 : 0,
+                       dt_overruns);
+            }
         }
 
         wait_until_race_period(loop_timer);

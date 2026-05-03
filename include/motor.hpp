@@ -3,6 +3,7 @@
 
 #include "QEI.h"
 #include "mbed.h"
+#include <array>
 #include <cstdint>
 
 /** Motor HAL: encoder speed (Sense) and PWM/direction (Act). Control loops live outside; no internal Ticker. */
@@ -40,6 +41,14 @@ private:
   /// Speed tracking
   int previous_pulses_;     ///< Pulse count from last update_speed() call
   float current_speed_mps_; ///< Current wheel speed in m/s (with sign)
+
+  static constexpr int kSpeedEstimateWindowSamples = 4;
+  std::array<int, kSpeedEstimateWindowSamples> speed_delta_history_;
+  std::array<float, kSpeedEstimateWindowSamples> speed_dt_history_;
+  int speed_history_index_;
+  int speed_history_count_;
+  int speed_window_pulses_;
+  float speed_window_dt_;
   
   /// Direction mapping (determined at construction)
   int forward_dir_;         ///< GPIO state for forward motion (M1_FWD or M2_FWD)
@@ -75,6 +84,8 @@ public:
   /**
    * Update the motor speed calculation from encoder.
    * MUST be called periodically by external control loop at fixed frequency.
+   * The encoder is sampled every call, but speed is estimated over a short
+   * rolling pulse/time window to avoid 1 ms quantization noise.
    * 
    * @param dt Time elapsed since last call, in seconds
    * 
@@ -82,6 +93,12 @@ public:
    *       Signs are preserved: positive = forward motion, negative = reverse.
    */
   void update_speed(float dt) noexcept;
+
+  /**
+   * Clear speed estimator history and anchor pulse count to current encoder.
+   * Use when switching modes or starting a race to avoid stale pulse windows.
+   */
+  void reset_speed_estimator() noexcept;
 
   /**
    * Get the current wheel speed in m/s.

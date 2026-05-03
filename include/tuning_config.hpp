@@ -38,11 +38,13 @@ struct RuntimeTuning {
   // Empirically motor1 (right wheel) ran ~5% faster -> default 0.95.
   float motor1_trim;
   float motor2_trim;
+  bool load_governor_enabled;
+  bool serial_verbose_enabled;
   bool speed_gains_dirty;
   bool line_gains_dirty;
 };
 
-static constexpr float kMaxSpeed = 2.0f;
+static constexpr float kMaxSpeed = 2.4f;
 static constexpr float kDefaultRaceBaseSpeed = 0.5f;
 static constexpr int kMotorPwmPeriodUs = 50;
 static constexpr float kSteerGain = 1.0f;
@@ -129,14 +131,18 @@ static constexpr float kStraightBoostScale = 1.14f;
 // Adjust if hardware changes (battery, tires, motors).
 static constexpr float kMotor1Trim = 0.98f;
 static constexpr float kMotor2Trim = 1.00f;
-// Race control loop period. 1 ms runs the line sensor and outer steering loop
-// at 1 kHz; encoder speed feedback is still sampled on the longer window below.
-// Encoder speed is sampled on a longer window below to avoid making velocity
-// quantization worse.
+// Race control loop period. 1 ms runs line sensing, outer steering, motor PWM,
+// and speed PID at 1 kHz. Motor::update_speed() reads the encoder every tick
+// but reports a short rolling-window speed estimate, so the PID does not see
+// raw 1 ms pulse quantization.
 static constexpr int kRaceLoopPeriodMs = 1;
-static constexpr float kSpeedSensePeriodS = 0.006f;
+static constexpr float kSpeedSensePeriodS = 0.001f;
 // Race telemetry print period.
 static constexpr int kRaceTelemetryMs = 200;
+// Serial/BLE telemetry verbosity. Default ON for tuning. Disable at runtime
+// with BLE 'LOG:0' to keep only short RUN status plus essential state messages.
+static constexpr bool kSerialVerboseDefaultEnabled = true;
+static constexpr int kRaceShortTelemetryMs = 1000;
 
 // Anti-chatter limiters for the fast outer loop. The sensor loop can run at
 // 1 kHz, but the chassis and encoder feedback cannot follow instant full-scale
@@ -160,6 +166,49 @@ static constexpr float kReverseDampingPrevSteer = 0.75f;
 static constexpr float kReverseDampingNewSteer = 0.75f;
 static constexpr float kReverseDampingOppositeCap = 0.72f;
 static constexpr float kReverseDampingHoldS = 0.028f;
+
+// BLE 't' 180-turn compensation. A fixed encoder target is slightly long at
+// low speed but too short after a fast entry because the chassis carries
+// forward inertia and wheel slip. Add pulses only for high entry speed.
+static constexpr float kTurn180SpeedCompStartMps = 1.20f;
+static constexpr float kTurn180SpeedCompFullMps = 2.00f;
+static constexpr int kTurn180SpeedCompExtraPulses = 140;
+
+// Straight-line load governor for uphill/high-friction sections.
+// Default is OFF. Enable at runtime with BLE 'LG:1' or change this constant.
+static constexpr bool kLoadGovernorDefaultEnabled = false;
+// If a clean straight needs >80% average PWM to chase the requested speed, the
+// controller lowers the straight target cap until the motor has steering margin
+// again. This is deliberately disabled for corners so hard turn braking does not
+// masquerade as a climb. The race course's uphill section is assumed to be
+// straight-only; this governor intentionally ignores non-straight samples.
+static constexpr float kLoadGovernorPwmLimit = 0.80f;
+static constexpr float kLoadGovernorReleasePwm = 0.68f;
+static constexpr float kLoadGovernorDetectS = 0.08f;
+static constexpr float kLoadGovernorReleaseS = 0.18f;
+static constexpr float kLoadGovernorStartGraceS = 0.35f;
+static constexpr float kLoadGovernorStraightPos = 0.08f;
+static constexpr float kLoadGovernorStraightSteer = 0.22f;
+static constexpr float kLoadGovernorStraightCorner = 0.18f;
+static constexpr float kLoadGovernorMinTarget = 1.20f;
+static constexpr float kLoadGovernorMinActualSpeed = 0.80f;
+static constexpr float kLoadGovernorSpeedError = 0.18f;
+static constexpr float kLoadGovernorMinCap = 1.10f;
+static constexpr float kLoadGovernorDropPerS = 3.0f;
+static constexpr float kLoadGovernorRecoverPerS = 0.45f;
+
+// Auto stop marker after the 180 turn.
+// Sensor normalization is black ~= 0.0 and high-reflectance line ~= 1.0.
+// The stop is armed only after a completed BLE 't' 180 and a long stable
+// straight segment, then a sudden all-black board immediately ends the run.
+static constexpr bool kAutoStopAfterTurnEnabled = true;
+static constexpr float kAutoStopBlackThreshold = 0.12f;
+static constexpr float kAutoStopStraightArmS = 1.00f;
+static constexpr float kAutoStopStraightFreshS = 0.10f;
+static constexpr int kAutoStopBlackConfirmFrames = 75;
+static constexpr float kAutoStopStraightPos = 0.08f;
+static constexpr float kAutoStopStraightS3 = 0.82f;
+static constexpr float kAutoStopStraightS6 = 0.78f;
 
 static constexpr PidControllerConfig kLeftSpeedPid = {
     {1.15f, 2.0f, 0.0f},
@@ -228,6 +277,8 @@ inline RuntimeTuning make_runtime_tuning() noexcept {
       kDefaultRaceBaseSpeed,
       kMotor1Trim,
       kMotor2Trim,
+      kLoadGovernorDefaultEnabled,
+      kSerialVerboseDefaultEnabled,
       false,
       false,
   };

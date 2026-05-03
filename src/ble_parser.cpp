@@ -19,9 +19,13 @@ void BleParser::process() {
         } else if (strcmp(rx_buffer_, "N") == 0) {
           next_req_ = true;
           dual_printf("\r\n[BLE] NEXT state request received.\n");
-        } else if (strcmp(rx_buffer_, "TURN") == 0) {
+        } else if (strcmp(rx_buffer_, "t") == 0) {
           turn_req_ = true;
-          dual_printf("\r\n[BLE] TURN received.\n");
+          dual_printf("\r\n[BLE] t received: immediate 180 turn.\n");
+        } else if (strcmp(rx_buffer_, "LOG:1") == 0 || strcmp(rx_buffer_, "LOG:0") == 0) {
+          tuning_.serial_verbose_enabled = (rx_buffer_[4] == '1');
+          dual_printf("\r\n[BLE] Serial log: %s\n",
+                      tuning_.serial_verbose_enabled ? "FULL" : "SHORT");
         } else if (rx_idx_ >= 4 && rx_buffer_[2] == ':') {
           float val = static_cast<float>(atof(&rx_buffer_[3]));
 
@@ -63,6 +67,10 @@ void BleParser::process() {
                 tuning_.race_base_speed = tuning::kMaxSpeed;
               }
               dual_printf("\r\n[BLE] RACE SPEED set to: %.2f m/s\n", tuning_.race_base_speed);
+            } else if (rx_buffer_[0] == 'L' && rx_buffer_[1] == 'G') {
+              tuning_.load_governor_enabled = (val >= 0.5f);
+              dual_printf("\r\n[BLE] LOAD governor: %s\n",
+                          tuning_.load_governor_enabled ? "ON" : "OFF");
             } else if (rx_buffer_[0] == 'T' && (rx_buffer_[1] == '1' || rx_buffer_[1] == '2')) {
               // Per-motor PWM trim (0.50 .. 1.20). Values outside this band
               // are most likely typos and would either disable the motor or
