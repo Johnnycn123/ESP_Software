@@ -114,10 +114,9 @@ int race_target_slew_hits = 0;
 int race_motor_pid_updates = 0;
 int race_reverse_damp_hits = 0;
 bool race_turn180_completed = false;
-bool race_auto_stop_armed = false;
-float race_auto_stop_straight_timer_s = 0.0f;
-float race_auto_stop_straight_fresh_s = 0.0f;
-int race_auto_stop_black_frames = 0;
+bool race_auto_stop_return_acquired = false;
+int race_auto_stop_acquire_frames = 0;
+int race_auto_stop_lost_frames = 0;
 
 inline float slew_limit(float desired, float& current, float rate_per_s, float dt, bool& limited) {
   if (dt <= 0.0f || rate_per_s <= 0.0f) {
@@ -141,19 +140,51 @@ inline float slew_limit(float desired, float& current, float rate_per_s, float d
 
 inline void reset_auto_stop_state() {
   race_turn180_completed = false;
-  race_auto_stop_armed = false;
-  race_auto_stop_straight_timer_s = 0.0f;
-  race_auto_stop_straight_fresh_s = 0.0f;
-  race_auto_stop_black_frames = 0;
+  race_auto_stop_return_acquired = false;
+  race_auto_stop_acquire_frames = 0;
+  race_auto_stop_lost_frames = 0;
 }
 
-inline bool sensors_are_all_black(const float sensors[6]) {
-  for (int i = 0; i < 6; ++i) {
-    if (sensors[i] > tuning::kAutoStopBlackThreshold) {
-      return false;
+inline int count_dark_front_sensors(const float sensors[6]) {
+  int count = 0;
+  for (int i = 0; i < 5; ++i) {
+    if (sensors[i] <= tuning::kAutoStopLostSensorThreshold) {
+      ++count;
     }
   }
-  return true;
+  return count;
+}
+
+inline float front_sensor_confidence(const float sensors[6]) {
+  return sensors[0] + sensors[1] + sensors[2] + sensors[3] + sensors[4];
+}
+
+inline bool auto_stop_return_track_stable(const LineFollowOutput& lf,
+                                          float lead_pos_abs,
+                                          float s3,
+                                          float s6) {
+  return lf.state == LineState::TRACKING &&
+         lf.confidence >= tuning::kAutoStopAcquireConfidence &&
+         lead_pos_abs <= tuning::kAutoStopAcquirePos &&
+         s3 >= tuning::kAutoStopAcquireS3 &&
+         s6 >= tuning::kAutoStopAcquireS6;
+}
+
+inline bool auto_stop_return_line_lost(const float sensors[6],
+                                       const LineFollowOutput& lf,
+                                       float s3,
+                                       float s6,
+                                       float target_diff_abs,
+                                       float wheel_diff_abs) {
+  if (lf.state == LineState::FLOOD) {
+    return false;
+  }
+  return front_sensor_confidence(sensors) <= tuning::kAutoStopLostFrontConfidence &&
+         count_dark_front_sensors(sensors) >= tuning::kAutoStopLostDarkFrontSensors &&
+         s3 <= tuning::kAutoStopLostS3Max &&
+         s6 <= tuning::kAutoStopLostS6Max &&
+         target_diff_abs <= tuning::kAutoStopStraightTargetDiffMax &&
+         wheel_diff_abs <= tuning::kAutoStopStraightWheelDiffMax;
 }
 
 inline void reset_race_control_state() {
@@ -585,8 +616,8 @@ int main() {
           dual_printf("\rIR emitters: continuous all-on scan; S1-S5 steer, S6 look-ahead.\n");
           dual_printf("\rFront sensors in control: S1-S5; S6 schedules look-ahead speed.\n");
           dual_printf("\rPush JS_FIRE (Center) or send 'GO' via BLE to START.\n");
-          dual_printf("\rDuring RUN, BLE 't': stop, encoder 180, then track.\n");
-          dual_printf("\rAfter one completed 't', 1s straight then all-black board triggers immediate stop.\n");
+          dual_printf("\rDuring RUN, BLE 't': 0.1s stop, encoder 180, 0.1s stop, then track.\n");
+          dual_printf("\rAfter completed 't', reacquire return line, then line-loss triggers immediate stop.\n");
           printed = true;
         }
         
@@ -622,10 +653,10 @@ int main() {
         if (turn180.step_while_racing(actual_dt)) {
             if (turn180.take_completed()) {
                 race_turn180_completed = true;
-                race_auto_stop_straight_timer_s = 0.0f;
-                race_auto_stop_straight_fresh_s = 0.0f;
-                race_auto_stop_black_frames = 0;
-                dual_printf("\r\n[TURN180] Complete. Auto-stop armed.\n");
+                race_auto_stop_return_acquired = false;
+                race_auto_stop_acquire_frames = 0;
+                race_auto_stop_lost_frames = 0;
+                dual_printf("\r\n[TURN180] Complete. Auto-stop waiting for return track.\n");
             }
             reset_race_control_state();
             wait_until_race_period(loop_timer);
@@ -658,45 +689,32 @@ int main() {
             corner_intensity = 1.0f;
         }
 
-        const bool stop_marker = sensors_are_all_black(sens_read);
         if (tuning::kAutoStopAfterTurnEnabled && race_turn180_completed) {
-            const bool straight_for_stop =
-                !stop_marker &&
-                lf.state == LineState::TRACKING &&
-                lead_pos_abs <= tuning::kAutoStopStraightPos &&
-                s3 >= tuning::kAutoStopStraightS3 &&
-                s6 >= tuning::kAutoStopStraightS6;
-
-            if (straight_for_stop) {
-                race_auto_stop_straight_timer_s += actual_dt;
-                if (race_auto_stop_straight_timer_s >= tuning::kAutoStopStraightArmS) {
-                    race_auto_stop_armed = true;
-                    race_auto_stop_straight_fresh_s = 0.0f;
+            const float auto_stop_target_diff_abs = fabs(race_target_v1_cmd - race_target_v2_cmd);
+            const float auto_stop_wheel_diff_abs =
+                fabs(motor1.get_speed_mps() - motor2.get_speed_mps());
+            if (!race_auto_stop_return_acquired) {
+                if (auto_stop_return_track_stable(lf, lead_pos_abs, s3, s6)) {
+                    ++race_auto_stop_acquire_frames;
+                    if (race_auto_stop_acquire_frames >= tuning::kAutoStopAcquireFrames) {
+                        race_auto_stop_return_acquired = true;
+                        race_auto_stop_lost_frames = 0;
+                        dual_printf("\r\n[AUTO STOP] Return track acquired. Watching for start-line loss.\n");
+                    }
+                } else {
+                    race_auto_stop_acquire_frames = 0;
                 }
-            } else if (!stop_marker && !race_auto_stop_armed) {
-                race_auto_stop_straight_timer_s = 0.0f;
-                race_auto_stop_straight_fresh_s = 0.0f;
-                race_auto_stop_black_frames = 0;
-            } else if (!straight_for_stop && !stop_marker) {
-                race_auto_stop_straight_fresh_s += actual_dt;
-                if (race_auto_stop_straight_fresh_s > tuning::kAutoStopStraightFreshS) {
-                    race_auto_stop_armed = false;
-                    race_auto_stop_straight_timer_s = 0.0f;
-                    race_auto_stop_black_frames = 0;
-                }
-            }
-
-            const bool marker_window =
-                race_auto_stop_armed &&
-                race_auto_stop_straight_fresh_s <= tuning::kAutoStopStraightFreshS;
-            if (stop_marker && marker_window) {
-                ++race_auto_stop_black_frames;
+            } else if (auto_stop_return_line_lost(sens_read, lf, s3, s6,
+                                                  auto_stop_target_diff_abs,
+                                                  auto_stop_wheel_diff_abs)) {
+                ++race_auto_stop_lost_frames;
             } else {
-                race_auto_stop_black_frames = 0;
+                race_auto_stop_lost_frames = 0;
             }
 
-            if (race_auto_stop_black_frames >= tuning::kAutoStopBlackConfirmFrames) {
-                const int confirmed_black_frames = race_auto_stop_black_frames;
+            if (race_auto_stop_lost_frames >= tuning::kAutoStopLostConfirmFrames) {
+                const int confirmed_lost_frames = race_auto_stop_lost_frames;
+                const float stop_front_conf = front_sensor_confidence(sens_read);
                 motors_pwm_zero();
                 m1_pid.reset();
                 m2_pid.reset();
@@ -711,8 +729,9 @@ int main() {
                 line_follower.reset();
                 task = IDLE;
                 printed = false;
-                dual_printf("\r\n[AUTO STOP] All-black finish board. frames=%d immediate motor zero.\n",
-                            confirmed_black_frames);
+                dual_printf("\r\n[AUTO STOP] Return start-line loss. frames=%d Cf%.2f S3%.2f S6%.2f Td%.2f Wd%.2f immediate motor zero.\n",
+                            confirmed_lost_frames, stop_front_conf, s3, s6,
+                            auto_stop_target_diff_abs, auto_stop_wheel_diff_abs);
                 break;
             }
         }
@@ -925,7 +944,7 @@ int main() {
                                                steer_slew_hits, target_slew_hits,
                                                motor_pid_updates, reverse_damp_hits);
             if (runtime_tuning.serial_verbose_enabled) {
-                dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f La%.2f Ci%.2f Q%.2f Ld%d/%.2f Rd%d Dt%.1f/%.1f/%.1f O%d Sl%d/%d M%d   ",
+                dual_printf("\r[RUN][%s] P%.2f C%.2f B%.2f%c Cf%.2f | T(%.2f,%.2f) V(%.2f,%.2f) U(%.2f,%.2f) | S3 %.2f S6 %.2f Sc %.2f/%.2f Bw%.2f La%.2f Ci%.2f Q%.2f Ld%d/%.2f Rd%d As%d/%d/%d Sd%.2f/%.2f Dt%.1f/%.1f/%.1f O%d Sl%d/%d M%d   ",
                        state_str, lf.line_pos, steer_correction,
                        dynamic_base, scale_src, lf.confidence,
                        target_v1, target_v2,
@@ -934,6 +953,11 @@ int main() {
                        lookahead_steer, corner_intensity, turn_torque_kick,
                        race_load_governor_active ? 1 : 0, race_load_speed_cap,
                        reverse_damp_hits,
+                       race_auto_stop_return_acquired ? 1 : 0,
+                       race_auto_stop_acquire_frames,
+                       race_auto_stop_lost_frames,
+                       fabs(race_target_v1_cmd - race_target_v2_cmd),
+                       fabs(motor1.get_speed_mps() - motor2.get_speed_mps()),
                        actual_dt * 1000.0f, dt_avg_ms, dt_max_ms, dt_overruns,
                        steer_slew_hits, target_slew_hits, motor_pid_updates);
             } else {

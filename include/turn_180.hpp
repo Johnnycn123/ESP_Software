@@ -20,7 +20,7 @@ public:
   }
 
 private:
-  enum class Phase : uint8_t { Idle, Turn };
+  enum class Phase : uint8_t { Idle, PreStop, Turn, PostStop };
 
   void halt_pids() noexcept {
     line_pid_.reset();
@@ -43,8 +43,6 @@ private:
   float phase_t_{0.0f};
   int start_p1_{0};
   int start_p2_{0};
-  int target_pulses_{TURN_180_TARGET_PULSES};
-  float entry_speed_mps_{0.0f};
   bool completed_{false};
 
   static constexpr float kPwmCmdFast = 0.50f;

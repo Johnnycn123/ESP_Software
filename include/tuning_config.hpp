@@ -167,12 +167,11 @@ static constexpr float kReverseDampingNewSteer = 0.75f;
 static constexpr float kReverseDampingOppositeCap = 0.72f;
 static constexpr float kReverseDampingHoldS = 0.028f;
 
-// BLE 't' 180-turn compensation. A fixed encoder target is slightly long at
-// low speed but too short after a fast entry because the chassis carries
-// forward inertia and wheel slip. Add pulses only for high entry speed.
-static constexpr float kTurn180SpeedCompStartMps = 1.20f;
-static constexpr float kTurn180SpeedCompFullMps = 2.00f;
-static constexpr int kTurn180SpeedCompExtraPulses = 140;
+// BLE 't' 180-turn sequence. The spot turn itself always uses the empirical
+// fixed 550-pulse target in motor.hpp; these waits let the chassis settle
+// before and after the encoder-counted turn.
+static constexpr float kTurn180PreStopS = 0.10f;
+static constexpr float kTurn180PostStopS = 0.10f;
 
 // Straight-line load governor for uphill/high-friction sections.
 // Default is OFF. Enable at runtime with BLE 'LG:1' or change this constant.
@@ -197,18 +196,24 @@ static constexpr float kLoadGovernorMinCap = 1.10f;
 static constexpr float kLoadGovernorDropPerS = 3.0f;
 static constexpr float kLoadGovernorRecoverPerS = 0.45f;
 
-// Auto stop marker after the 180 turn.
+// Auto stop after the 180 turn.
 // Sensor normalization is black ~= 0.0 and high-reflectance line ~= 1.0.
-// The stop is armed only after a completed BLE 't' 180 and a long stable
-// straight segment, then a sudden all-black board immediately ends the run.
+// After BLE 't' completes, first latch that the return path has been reacquired,
+// then stop on a short, confirmed low-confidence line-loss event.
 static constexpr bool kAutoStopAfterTurnEnabled = true;
-static constexpr float kAutoStopBlackThreshold = 0.12f;
-static constexpr float kAutoStopStraightArmS = 1.00f;
-static constexpr float kAutoStopStraightFreshS = 0.10f;
-static constexpr int kAutoStopBlackConfirmFrames = 75;
-static constexpr float kAutoStopStraightPos = 0.08f;
-static constexpr float kAutoStopStraightS3 = 0.82f;
-static constexpr float kAutoStopStraightS6 = 0.78f;
+static constexpr int kAutoStopAcquireFrames = 35;
+static constexpr float kAutoStopAcquireConfidence = 1.00f;
+static constexpr float kAutoStopAcquirePos = 0.25f;
+static constexpr float kAutoStopAcquireS3 = 0.70f;
+static constexpr float kAutoStopAcquireS6 = 0.55f;
+static constexpr int kAutoStopLostConfirmFrames = 50;
+static constexpr float kAutoStopLostFrontConfidence = 0.55f;
+static constexpr float kAutoStopLostSensorThreshold = 0.18f;
+static constexpr int kAutoStopLostDarkFrontSensors = 4;
+static constexpr float kAutoStopLostS3Max = 0.18f;
+static constexpr float kAutoStopLostS6Max = 0.35f;
+static constexpr float kAutoStopStraightTargetDiffMax = 0.40f;
+static constexpr float kAutoStopStraightWheelDiffMax = 0.60f;
 
 static constexpr PidControllerConfig kLeftSpeedPid = {
     {1.15f, 2.0f, 0.0f},
