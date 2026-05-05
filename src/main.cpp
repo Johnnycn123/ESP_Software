@@ -173,18 +173,14 @@ inline bool auto_stop_return_track_stable(const LineFollowOutput& lf,
 inline bool auto_stop_return_line_lost(const float sensors[6],
                                        const LineFollowOutput& lf,
                                        float s3,
-                                       float s6,
-                                       float target_diff_abs,
-                                       float wheel_diff_abs) {
+                                       float s6) {
   if (lf.state == LineState::FLOOD) {
     return false;
   }
   return front_sensor_confidence(sensors) <= tuning::kAutoStopLostFrontConfidence &&
          count_dark_front_sensors(sensors) >= tuning::kAutoStopLostDarkFrontSensors &&
          s3 <= tuning::kAutoStopLostS3Max &&
-         s6 <= tuning::kAutoStopLostS6Max &&
-         target_diff_abs <= tuning::kAutoStopStraightTargetDiffMax &&
-         wheel_diff_abs <= tuning::kAutoStopStraightWheelDiffMax;
+         s6 <= tuning::kAutoStopLostS6Max;
 }
 
 inline void reset_race_control_state() {
@@ -704,9 +700,7 @@ int main() {
                 } else {
                     race_auto_stop_acquire_frames = 0;
                 }
-            } else if (auto_stop_return_line_lost(sens_read, lf, s3, s6,
-                                                  auto_stop_target_diff_abs,
-                                                  auto_stop_wheel_diff_abs)) {
+            } else if (auto_stop_return_line_lost(sens_read, lf, s3, s6)) {
                 ++race_auto_stop_lost_frames;
             } else {
                 race_auto_stop_lost_frames = 0;

@@ -45,7 +45,7 @@ struct RuntimeTuning {
 };
 
 static constexpr float kMaxSpeed = 2.4f;
-static constexpr float kDefaultRaceBaseSpeed = 0.5f;
+static constexpr float kDefaultRaceBaseSpeed = 2.0f;
 static constexpr int kMotorPwmPeriodUs = 50;
 static constexpr float kSteerGain = 1.0f;
 
@@ -72,10 +72,10 @@ static constexpr float kCornerMinScale = 0.24f;
 //   linear interpolation in between.
 //
 // kLookAheadHigh = 0.90 keeps clean straights fast, while kLookAheadMinScale
-// = 0.28 brakes hard once S6 sees a sharp curve ahead.
+// = 0.48 brakes hard once S6 sees a sharp curve ahead.
 static constexpr float kLookAheadHigh = 0.90f;
-static constexpr float kLookAheadLow = 0.30f;
-static constexpr float kLookAheadMinScale = 0.28f;
+static constexpr float kLookAheadLow = 0.18f;
+static constexpr float kLookAheadMinScale = 0.48f;
 
 // S6 cannot tell turn direction by itself, but when it drops while the front
 // array already has a small signed offset, add a modest feed-forward steer in
@@ -139,9 +139,9 @@ static constexpr int kRaceLoopPeriodMs = 1;
 static constexpr float kSpeedSensePeriodS = 0.001f;
 // Race telemetry print period.
 static constexpr int kRaceTelemetryMs = 200;
-// Serial/BLE telemetry verbosity. Default ON for tuning. Disable at runtime
-// with BLE 'LOG:0' to keep only short RUN status plus essential state messages.
-static constexpr bool kSerialVerboseDefaultEnabled = true;
+// Serial/BLE telemetry verbosity. Default OFF for race runs. Enable at runtime
+// with BLE 'LOG:1' when collecting full tuning telemetry.
+static constexpr bool kSerialVerboseDefaultEnabled = false;
 static constexpr int kRaceShortTelemetryMs = 1000;
 
 // Anti-chatter limiters for the fast outer loop. The sensor loop can run at
@@ -199,21 +199,19 @@ static constexpr float kLoadGovernorRecoverPerS = 0.45f;
 // Auto stop after the 180 turn.
 // Sensor normalization is black ~= 0.0 and high-reflectance line ~= 1.0.
 // After BLE 't' completes, first latch that the return path has been reacquired,
-// then stop on a short, confirmed low-confidence line-loss event.
+// then stop on confirmed all-black line loss.
 static constexpr bool kAutoStopAfterTurnEnabled = true;
-static constexpr int kAutoStopAcquireFrames = 35;
-static constexpr float kAutoStopAcquireConfidence = 1.00f;
+static constexpr int kAutoStopAcquireFrames = 30;
+static constexpr float kAutoStopAcquireConfidence = 0.75f;
 static constexpr float kAutoStopAcquirePos = 0.25f;
-static constexpr float kAutoStopAcquireS3 = 0.70f;
-static constexpr float kAutoStopAcquireS6 = 0.55f;
-static constexpr int kAutoStopLostConfirmFrames = 50;
+static constexpr float kAutoStopAcquireS3 = 0.55f;
+static constexpr float kAutoStopAcquireS6 = 0.35f;
+static constexpr int kAutoStopLostConfirmFrames = 35;
 static constexpr float kAutoStopLostFrontConfidence = 0.55f;
 static constexpr float kAutoStopLostSensorThreshold = 0.18f;
 static constexpr int kAutoStopLostDarkFrontSensors = 4;
 static constexpr float kAutoStopLostS3Max = 0.18f;
 static constexpr float kAutoStopLostS6Max = 0.35f;
-static constexpr float kAutoStopStraightTargetDiffMax = 0.40f;
-static constexpr float kAutoStopStraightWheelDiffMax = 0.60f;
 
 static constexpr PidControllerConfig kLeftSpeedPid = {
     {1.15f, 2.0f, 0.0f},
