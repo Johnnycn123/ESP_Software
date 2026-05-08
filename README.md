@@ -1,156 +1,81 @@
-# Install & Configuration 
+<p align="center"><strong>UNIVERSITY OF MANCHESTER &nbsp; · &nbsp; EEEN21000 &nbsp; · &nbsp; 2025–26</strong></p>
+<h1 align="center">Group 11 · Autonomous Line-Following Buggy</h1>
+<p align="center">
+  <strong>English</strong> &nbsp; / &nbsp; <a href="README.zh-CN.md">简体中文 · 曼大第 11 组自主循迹小车</a>
+  &nbsp; · &nbsp; <a href="#control-loop">Control loop</a>
+  &nbsp; · &nbsp; <a href="#track-tests">Track tests</a>
+  &nbsp; · &nbsp; <a href="#build-and-run">Build and run</a>
+</p>
 
-### Important Dependancies:
-- python3
-- git
-- pip
-- pyenv
-- pyenv-virtualenv
-- mercurial
-- arm-none-eabi-{gcc,gdb,binutils,newlib}
+We are **Group 11** from the Department of Electrical and Electronic Engineering at the University of Manchester. Our second-year **Embedded Systems Project** gave us 12 weeks to build a buggy that follows a white line up a ramp, turns 180° on a Bluetooth command and drives back along the same line. We designed the chassis, built the sensor board and wrote the C++ firmware in this repository.
 
-## Step-by-step
+<p align="center">
+  <img src="doc/media/buggy.jpg" width="63%" alt="Group 11 buggy showing the stacked controller boards, rear drive wheel and green sensor PCB under the front deck">
+  <img src="doc/media/home-track.jpg" width="33.3%" alt="The buggy on our black paper test circuit with a white tape centre line">
+  <br>
+  <sub>The assembled buggy and our home test circuit, laid out with 24 mm white tape on black paper.</sub>
+</p>
 
-- Install all dependancies via your package manager (we'll be assuming an Arch Linux environment).
+## Control loop
 
-- Add the lines below into your `.bashrc` and `.bash_profile` 
-```
-export PYENV_ROOT="$HOME/.pyenv"
-[[ -d $PYENV_ROOT/bin ]] && export
-PATH="$PYENV_ROOT/bin:$PATH"
-eval "$(pyenv init - bash)"
-eval "$(pyenv virtualenv-init - bash)"
-```
+Five sensors tell the buggy **where the line is**. A sixth sits ahead of them and gives the controller time to slow down as a bend approaches. The STM32 Nucleo-F401RE runs the race loop at a nominal **1 ms** interval and uses the measured elapsed time for control updates.
 
-- After you get all the dependencies set up, clone this repository and go into the directory. 
+| Stage | What happens on the buggy | Firmware |
+| --- | --- | --- |
+| Sense | Calibrate and filter six TCRT5000 reflectance readings. Weight S1–S5 from −1 to +1, with S3 at zero. | [Sensors](src/lsens.cpp) · [Position](src/line_follower.cpp) |
+| Steer | The outer PID turns lateral error into a difference between the left and right speed targets. The forward sensor S6 helps adjust speed and steering as the line bends. | [Race loop](src/main.cpp) · [Gains](include/tuning_config.hpp) |
+| Drive | Two PI controllers compare encoder speeds with the targets and update each motor's 20 kHz PWM output. | [Motors](src/motor.cpp) · [Controller](include/pid_controller.hpp) |
+| Return | On a lowercase `t`, the wheels turn in opposite directions. Encoder counts determine when to end the pivot. The buggy reacquires the return line before enabling its end-of-line stop. | [Turn sequence](src/turn_180.cpp) · [BLE parser](src/ble_parser.cpp) |
 
-- Install python version `3.11.9` (or lower) using the command `pyenv install 3.11.9` 
+<details>
+<summary><strong>View Group 11’s control diagram</strong></summary>
 
-- Create a virtual environment with the command `pyenv virtualenv mbed-env` which'll use the python version we installed with pyenv (assuming you haven't other versions installed).  
+![S1–S5 feed the steering controller. S6 adjusts speed. Encoder feedback closes the wheel-speed loops, and the BLE turn routine can override normal tracking.](doc/media/control.png)
 
-- Activate the new python virtual environment w/ cmd `pyenv activate mbed-env`
+The diagram shows the main signal paths. In the final firmware, S6 also contributes a steering correction in [the race loop](src/main.cpp). It stays out of the five-sensor position estimate.
 
-- Set-up the repo dir to be managed by the aforemade env by the cmd `pyenv local mbed-env`
+</details>
 
-- Test that this is working by typing `python --version`. You should see `3.11.9` or whatever version you installed.
+## Track tests
 
-- Install mbed-cli via `python -m pip install mbed-cli`
+<p align="center">
+  <img src="doc/media/heats-track.jpg" width="100%" alt="The official course with a raised wooden ramp, a descent and an S-bend marked by a narrow white line">
+  <br>
+  <sub>TD4 heats · The ramp and S-bend on the official course.</sub>
+</p>
 
-- Test that it is working by typing `mbed`
+**Both official runs reached the turnaround zone.** The buggy climbed the ramp and followed the bends, but it missed the first turn command on both attempts. We recorded no official finish time. On an extra attempt, the buggy completed the pivot after accepting the command.
 
-- Create a new mbed project using mbed-cli via the cmd `mbed new .`
+Two details changed how we would test the next version.
 
-- Check that your mbed-os version is correct by running `mbed ls` 
+- **Line width.** Our tape was 24 mm wide. The course specification was 17 ± 3 mm. We observed about 1.0 m/s for much of the run with a 2.0 m/s base setting. We suspect the narrower line lowered sensor confidence and triggered frequent slowdowns. Logging confidence, S6 and speed scaling together would test that explanation.
+- **Command handling.** The parser expects an exact lowercase `t` followed by a line ending. The missed turns showed why we need separate acknowledgements for command receipt and the start of physical rotation. The precise cause of the missed commands remains unconfirmed.
 
-- Set compilation target of project with the cmd `mbed target NUCLEO_F401RE`
+## Build and run
 
-- Set toolchain using cmd `mbed toolchain GCC_ARM`
-
-- Compile the libraries with `mbed compile` (this'll take a minute)
-
-- Install the Battery Monitor Library `mbed add http://os.mbed.com/users/EmbeddedSam/code/Nucleo_F401RE_DS271_Battery_Monitor/`
-
-- Remove the main file in the library directory (as we're using this as just a library)
-
-- Import LCD Library (http://os.mbed.com/users/askksa12543/code/C12832/)
-
-- You're now ready to start programming!
-
-## References: 
-- [Official MBed CLI1 Set Up Guide](https://os.mbed.com/docs/mbed-os/v6.16/build-tools/install-and-set-up.html)
-- Arduous trial and error mostly
-
-
-
-
-# 🚀 How to Set Up and Run This Project in VS Code (Local Environment)
-
-Welcome to the **Group 11** repository! If you are pulling this code for the first time, you might see a bunch of red error lines in VS Code. 
-
-> 💡 **Don't panic! The code is completely fine.** > Because the Mbed OS library is huge (over 3000 files), we purposely ignored it in our `.gitignore` to keep the repository lightweight and clean. The errors are simply because your local VS Code cannot find these underlying hardware files yet.
-
-Please follow this step-by-step guide to configure your local VS Code environment correctly.
-
----
-
-## 🛠️ Prerequisites
-
-Before you start, make sure you have the following installed on your PC:
-* **[Visual Studio Code](https://code.visualstudio.com/)** with the **C/C++ extension** installed.
-* **[Mbed CLI](https://os.mbed.com/docs/mbed-os/v6.15/build-tools/install-and-set-up.html)** (Command Line Interface).
-* **GNU Arm Embedded Toolchain** (e.g., GCC 9 2020-q2-update).
-
----
-
-## 📂 Step 1: Clone the Repository
-
-Open your terminal (or VS Code integrated terminal) and clone the repository to your local machine:
+This project uses **Mbed CLI 1**, the GNU Arm toolchain and a **NUCLEO_F401RE**. The repository includes the QEI driver and pins external dependencies through `.lib` files. The original team environment used Python 3.11.9.
 
 ```bash
-git clone <YOUR_GITHUB_REPO_URL>
-cd <YOUR_REPO_FOLDER_NAME>
-```
-
----
-
-## 📦 Step 2: Download the Missing Mbed OS (Crucial!)
-
-Since the `mbed-os` folder is not on GitHub, you need to download the actual library files based on our configuration (Mbed OS 6.17.0). Run the following command in the terminal at the root of the project:
-
-```bash
+git clone https://github.com/Johnnycn123/ESP_Software.git
+cd ESP_Software
 mbed deploy
-```
-
-> ⏳ **Note:** Wait a few minutes. This command will read the `.lib` files and download the complete Mbed OS source code directly into your folder.
-
----
-
-## 🔧 Step 3: Fix VS Code "Fake" Errors (IntelliSense Setup)
-
-Even after downloading the library, VS Code might still show "undeclared identifier" errors because it doesn't know we are programming for an ARM microcontroller. Let's fix the IntelliSense engine:
-
-### 3.1 Generate the Configuration
-Run this command to automatically generate a VS Code configuration folder for our specific board:
-
-```bash
-mbed export -i vscode_gcc_arm -m NUCLEO_F401RE
-```
-
-### 3.2 Tweak the Configuration File
-1. In the VS Code explorer, open the newly generated `.vscode/c_cpp_properties.json` file.
-2. Find the `"compilerPath"` line. Ensure it points to your actual ARM GCC executable path. 
-   * *Example (Windows):* `"compilerPath": "C:\\Program Files (x86)\\GNU Arm Embedded Toolchain\\9 2020-q2-update\\bin\\arm-none-eabi-g++.exe"` **(Don't forget the `.exe` at the end!)**
-3. Find `"intelliSenseMode"` and change it to:
-   * `"intelliSenseMode": "windows-gcc-arm"` *(or `"gcc-arm"` for Mac/Linux)*
-4. **Save** the file.
-
-### 3.3 Force VS Code to Wake Up
-Sometimes VS Code disables its error-checking engine accidentally. Let's force it back on:
-1. Press `Ctrl + ,` (Windows/Linux) or `Cmd + ,` (Mac) to open VS Code Settings.
-2. Search for **`intelliSenseEngine`**. Ensure `C_Cpp: Intelli Sense Engine` is set to **`default`** (NOT `Tag Parser`).
-3. Search for **`errorSquiggles`**. Ensure `C_Cpp: Error Squiggles` is set to **`enabled`** (NOT `enabledIfIncludesResolve`).
-4. Press `Ctrl + Shift + P`, type **`Reload Window`**, and hit Enter.
-
-> 🎉 **Give the database icon at the bottom right a minute to spin.** Once it finishes, all those fake red lines should disappear!
-
----
-
-## ⚙️ Step 4: Compile the Code
-
-To build the project and generate the executable `.bin` file, run:
-
-```bash
 mbed compile -m NUCLEO_F401RE -t GCC_ARM
 ```
 
-If the compilation is successful, it will print **`Success!`** and show you the path to the generated `.bin` file (usually located inside `BUILD/NUCLEO_F401RE/GCC_ARM/`).
+Check the [pin map](include/pins.hpp) against your wiring. The firmware image goes under `BUILD/NUCLEO_F401RE/GCC_ARM/`. Copy the generated `.bin` to the Nucleo USB drive and reset the board. For the first control check, keep the drive wheels clear of the bench.
 
----
+### BLE quick reference
 
-## ⚡ Step 5: Flash the Microcontroller
+The firmware requests the device name `Group11`. The module UART runs at **9,600 baud** and the USB console at **115,200 baud**. End each command with CR or LF. Commands are case-sensitive.
 
-1. **Plug in:** Connect your STM32 Nucleo-F401RE board to your computer via USB. It will mount as a USB flash drive (usually named `NODE_F401RE`).
-2. **Flash:** Drag and drop the generated `.bin` file directly into this drive.
-3. **Run:** The communication LED on the board will flash rapidly. Once it stops, press the black **RESET** button on the board.
+| Command | Effect |
+| --- | --- |
+| `N` | Advances one state, like the joystick button. The sequence is idle → ready → running → idle. |
+| `GO` | Starts a run from ready. |
+| `t` | Requests the 180° pivot during a run. |
+| `RV:0.4` | Sets the base speed to 0.4 m/s for a low-speed test. |
+| `LOG:1` / `LOG:0` | Switches between full and short telemetry. |
 
-**Your code is now running! 🚗💨**
+**Further reading** · [Original setup and VS Code notes](doc/ORIGINAL_SETUP.md) · [Tuning guide](doc/TUNING_GUIDE.md) · [BLE commands](src/ble_parser.cpp)
+
+The older guides describe additional test modes. The final build uses only `IDLE` and `RACE`, with ready and running phases inside `RACE`.
